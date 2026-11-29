@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -70,8 +70,10 @@ async def _memberships(db: AsyncSession, user: User) -> list[MembershipSummary]:
     ]
 
 
-async def _issue_session(db: AsyncSession, user: User, response: Response) -> AuthResponse:
-    token, claims = create_access_token(user.id, user.token_version)
+async def _issue_session(
+    db: AsyncSession, user: User, response: Response, lifetime: timedelta | None = None
+) -> AuthResponse:
+    token, claims = create_access_token(user.id, user.token_version, lifetime)
     _set_session_cookie(response, token, claims.expires_at)
     return AuthResponse(
         user=UserOut.model_validate(user),
@@ -127,7 +129,10 @@ async def login(
     user.last_login_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(user)
-    return await _issue_session(db, user, response)
+    # The password itself is never stored; "remember me" only extends the
+    # session. Logout, password changes and revocation still end it at once.
+    lifetime = timedelta(days=settings.remember_me_days) if payload.remember_me else None
+    return await _issue_session(db, user, response, lifetime)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

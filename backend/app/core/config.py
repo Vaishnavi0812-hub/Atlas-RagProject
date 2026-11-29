@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 12
+    # "Keep me signed in": session length when the user opts in at login.
+    remember_me_days: int = 30
     bcrypt_rounds: int = 12
     session_cookie_name: str = "atlas_session"
     invitation_expire_days: int = 7

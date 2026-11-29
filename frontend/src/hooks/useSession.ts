@@ -23,8 +23,8 @@ export function useSession() {
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ email, password }: { email: string; password: string }) =>
-      api.auth.login(email, password),
+    mutationFn: ({ email, password, rememberMe = false }: { email: string; password: string; rememberMe?: boolean }) =>
+      api.auth.login(email, password, rememberMe),
     onSuccess: ({ user, memberships }) => {
       qc.clear();
       qc.setQueryData(SESSION_KEY, { user, memberships });

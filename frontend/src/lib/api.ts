@@ -719,8 +719,8 @@ export const api = {
 
   auth: {
     me: () => apiFetch<MeResponse>("/auth/me"),
-    login: (email: string, password: string) =>
-      apiFetch<AuthResponse>("/auth/login", { method: "POST", body: json({ email, password }) }),
+    login: (email: string, password: string, rememberMe = false) =>
+      apiFetch<AuthResponse>("/auth/login", { method: "POST", body: json({ email, password, remember_me: rememberMe }) }),
     register: (full_name: string, email: string, password: string) =>
       apiFetch<AuthResponse>("/auth/register", {
         method: "POST",

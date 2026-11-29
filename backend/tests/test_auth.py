@@ -57,6 +57,34 @@ async def test_login_success_and_failure(client, make_user):
     assert good.json()["user"]["last_login_at"] is not None
 
 
+async def test_remember_me_extends_session_to_30_days(client, make_user):
+    from datetime import UTC, datetime, timedelta
+
+    user = await make_user(email="remember@example.com")
+
+    def lifetime(response) -> timedelta:
+        assert response.status_code == 200, response.text
+        expires = datetime.fromisoformat(response.json()["expires_at"])
+        return expires - datetime.now(UTC)
+
+    default = await client.post(f"{API}/login", json={"email": user.email, "password": TEST_PASSWORD})
+    assert timedelta(hours=11) < lifetime(default) <= timedelta(minutes=settings.access_token_expire_minutes)
+
+    remembered = await client.post(
+        f"{API}/login", json={"email": user.email, "password": TEST_PASSWORD, "remember_me": True}
+    )
+    assert timedelta(days=29) < lifetime(remembered) <= timedelta(days=settings.remember_me_days)
+    # The cookie persists for the same 30 days, so closing the browser doesn't sign out.
+    cookie = remembered.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "expires=" in cookie.lower()
+    token = remembered.json()["access_token"]
+    assert (await client.get(f"{API}/me", headers={"Authorization": f"Bearer {token}"})).status_code == 200
+
+    # Logging out still ends a remembered session immediately.
+    assert (await client.post(f"{API}/logout", headers={"Authorization": f"Bearer {token}"})).status_code == 204
+    assert (await client.get(f"{API}/me", headers={"Authorization": f"Bearer {token}"})).status_code == 401
+
+
 async def test_unauthenticated_and_tampered_tokens_rejected(client, make_user):
     assert (await client.get(f"{API}/me")).status_code == 401
     user = await make_user()

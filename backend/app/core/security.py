@@ -43,9 +43,11 @@ class AccessToken:
     expires_at: datetime
 
 
-def create_access_token(user_id: uuid.UUID, token_version: int) -> tuple[str, AccessToken]:
+def create_access_token(
+    user_id: uuid.UUID, token_version: int, lifetime: timedelta | None = None
+) -> tuple[str, AccessToken]:
     now = datetime.now(UTC)
-    expires_at = now + timedelta(minutes=settings.access_token_expire_minutes)
+    expires_at = now + (lifetime or timedelta(minutes=settings.access_token_expire_minutes))
     jti = secrets.token_hex(16)
     encoded = jwt.encode(
         {

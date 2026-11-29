@@ -31,6 +31,8 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=256)
+    # Long-lived session (settings.remember_me_days) instead of the default.
+    remember_me: bool = False
 
     @field_validator("email")
     @classmethod
