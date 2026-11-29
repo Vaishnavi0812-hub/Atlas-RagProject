@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.permissions import Role, has_role
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import AccessToken, decode_access_token
 from app.db.session import get_db
 from app.models import Organization, OrganizationMember, User, Workspace
@@ -139,3 +140,26 @@ def require_ws_role(minimum: Role):
         return ctx
 
     return dependency
+
+
+def rate_limit(bucket: str, limit_setting: str, window_seconds: int):
+    """Per-user limit for expensive operations (AI calls, uploads, eval runs).
+
+    The limit is read from settings at request time so it can be tuned
+    without code changes.
+    """
+
+    async def dependency(user: User = Depends(get_current_user)) -> None:
+        await enforce_rate_limit(
+            f"{bucket}:{user.id}",
+            getattr(settings, limit_setting),
+            window_seconds,
+            detail="You're sending requests too quickly. Please wait a moment and try again.",
+        )
+
+    return dependency
+
+
+limit_ai = rate_limit("ai", "ai_requests_per_minute", 60)
+limit_eval_runs = rate_limit("eval-runs", "evaluation_runs_per_hour", 60 * 60)
+limit_uploads = rate_limit("uploads", "uploads_per_hour", 60 * 60)

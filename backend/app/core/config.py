@@ -8,8 +8,10 @@ changes.
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "change-me-to-a-long-random-string"
 
 
 class Settings(BaseSettings):
@@ -24,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     # --- Security ---
-    jwt_secret: str = "change-me-to-a-long-random-string"
+    jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 12
     bcrypt_rounds: int = 12
@@ -34,6 +36,10 @@ class Settings(BaseSettings):
     # Login throttling: attempts allowed per window, per email+IP.
     login_rate_limit: int = 10
     login_rate_window_seconds: int = 15 * 60
+    # Per-user limits on operations that spend AI tokens or worker time.
+    ai_requests_per_minute: int = 30
+    evaluation_runs_per_hour: int = 20
+    uploads_per_hour: int = 120
 
     # --- PostgreSQL ---
     database_url: str = "postgresql+asyncpg://atlas:atlas_dev_password@localhost:5442/atlas"
@@ -116,6 +122,21 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.startswith("["):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @model_validator(mode="after")
+    def _production_safety(self) -> "Settings":
+        # Fail fast rather than run production with development secrets.
+        if self.environment == "production":
+            problems = []
+            if self.jwt_secret == DEFAULT_JWT_SECRET or len(self.jwt_secret) < 32:
+                problems.append("JWT_SECRET must be a unique random value of at least 32 characters")
+            if "atlas_dev_password" in self.database_url or self.neo4j_password == "atlas_dev_password":
+                problems.append("database passwords must not use the development defaults")
+            if any("localhost" in o or "127.0.0.1" in o for o in self.cors_origins):
+                problems.append("CORS_ORIGINS must list the production frontend origin(s)")
+            if problems:
+                raise ValueError("Unsafe production configuration: " + "; ".join(problems))
+        return self
 
     @property
     def is_production(self) -> bool:

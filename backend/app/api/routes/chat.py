@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import WorkspaceContext, get_ws_context
+from app.api.deps import WorkspaceContext, get_ws_context, limit_ai
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import Conversation, Message
@@ -156,7 +156,7 @@ async def list_messages(
     return [message_out(m) for m in rows]
 
 
-@router.post("/{conversation_id}/messages")
+@router.post("/{conversation_id}/messages", dependencies=[Depends(limit_ai)])
 async def ask(
     conversation_id: uuid.UUID,
     payload: AskRequest,
@@ -223,7 +223,7 @@ async def _own_message(db: AsyncSession, ctx: WorkspaceContext, message_id: uuid
     return row[0], row[1]
 
 
-@router.post("/{conversation_id}/messages/{message_id}/regenerate")
+@router.post("/{conversation_id}/messages/{message_id}/regenerate", dependencies=[Depends(limit_ai)])
 async def regenerate(
     conversation_id: uuid.UUID,
     message_id: uuid.UUID,

@@ -1,9 +1,17 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useLocation, useOutlet } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { pageVariants } from "@/lib/motion";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
+
+function PageFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center" role="status" aria-label="Loading page">
+      <span className="h-5 w-5 animate-spin rounded-full border-2 border-graphite-900/15 border-t-persimmon-500" />
+    </div>
+  );
+}
 
 const COLLAPSE_KEY = "atlas.sidebar.collapsed";
 
@@ -74,7 +82,7 @@ export function AppShell() {
               exit="exit"
               className="mx-auto w-full max-w-[1280px] px-4 pb-16 pt-8 md:px-8 md:pt-12"
             >
-              {outlet}
+              <Suspense fallback={<PageFallback />}>{outlet}</Suspense>
             </motion.div>
           </AnimatePresence>
         </main>

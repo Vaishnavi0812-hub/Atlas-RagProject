@@ -1,17 +1,10 @@
+import { lazy } from "react";
 import { Navigate, createBrowserRouter, RouterProvider } from "react-router-dom";
-import { BarChart3 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { RedirectIfAuthed, RequireAuth } from "@/components/auth/Guards";
 import { TenantProvider } from "@/context/TenantContext";
 import { OverviewPage } from "@/pages/OverviewPage";
-import { DocumentsPage } from "@/pages/DocumentsPage";
-import { GraphPage } from "@/pages/GraphPage";
-import { ChatPage } from "@/pages/ChatPage";
-import { LabPage } from "@/pages/LabPage";
-import { EvaluationPage } from "@/pages/EvaluationPage";
-import { InsightsPage } from "@/pages/InsightsPage";
 import { SystemPage } from "@/pages/SystemPage";
-import { UpcomingPage } from "@/pages/UpcomingPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { RegisterPage } from "@/pages/auth/RegisterPage";
@@ -23,6 +16,15 @@ import { OrganizationSettings } from "@/pages/settings/OrganizationSettings";
 import { MembersSettings } from "@/pages/settings/MembersSettings";
 import { WorkspacesSettings } from "@/pages/settings/WorkspacesSettings";
 import { ActivitySettings } from "@/pages/settings/ActivitySettings";
+
+// Heavier pages (graph canvas, charts, PDF viewer) load on first visit.
+const DocumentsPage = lazy(() => import("@/pages/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
+const GraphPage = lazy(() => import("@/pages/GraphPage").then((m) => ({ default: m.GraphPage })));
+const ChatPage = lazy(() => import("@/pages/ChatPage").then((m) => ({ default: m.ChatPage })));
+const LabPage = lazy(() => import("@/pages/LabPage").then((m) => ({ default: m.LabPage })));
+const EvaluationPage = lazy(() => import("@/pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
+const InsightsPage = lazy(() => import("@/pages/InsightsPage").then((m) => ({ default: m.InsightsPage })));
+const AnalyticsPage = lazy(() => import("@/pages/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })));
 
 const router = createBrowserRouter([
   {
@@ -67,20 +69,7 @@ const router = createBrowserRouter([
       { path: "insights", element: <InsightsPage /> },
       { path: "lab", element: <LabPage /> },
       { path: "evaluation", element: <EvaluationPage /> },
-      {
-        path: "analytics",
-        element: (
-          <UpcomingPage
-            eyebrow="Intelligence · Analytics"
-            title="Analytics"
-            description="Usage, ingestion success, retrieval latency and token consumption, drawn from real records."
-            icon={BarChart3}
-            emptyTitle="Nothing to chart yet"
-            emptyDescription="Metrics will populate as documents are processed and questions are asked."
-            stage={7}
-          />
-        ),
-      },
+      { path: "analytics", element: <AnalyticsPage /> },
       {
         path: "settings",
         element: <SettingsLayout />,

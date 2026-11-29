@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.embeddings import EmbeddingError
 from app.ai.llm import LLMError, get_llm_provider
-from app.api.deps import WorkspaceContext, get_ws_context
+from app.api.deps import WorkspaceContext, get_ws_context, limit_ai
 from app.db.session import SessionLocal, get_db
 from app.evaluation.metrics import citation_coverage, judge_answer, retrieval_metrics
 from app.models import AIUsageEvent, ComparisonRun
@@ -123,7 +123,7 @@ async def _compare(org_id, ws_id, user_id, payload: CompareRequest):
         yield sse("done", {"id": str(run.id)})
 
 
-@router.post("/compare")
+@router.post("/compare", dependencies=[Depends(limit_ai)])
 async def compare(payload: CompareRequest, ctx: WorkspaceContext = Depends(get_ws_context)) -> StreamingResponse:
     return StreamingResponse(
         _compare(ctx.workspace.organization_id, ctx.workspace.id, ctx.user.id, payload),

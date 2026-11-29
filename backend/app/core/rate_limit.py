@@ -5,7 +5,9 @@ from fastapi import HTTPException, status
 from app.db.redis import get_redis
 
 
-async def enforce_rate_limit(key: str, limit: int, window_seconds: int) -> None:
+async def enforce_rate_limit(
+    key: str, limit: int, window_seconds: int, detail: str = "Too many attempts. Please wait before trying again."
+) -> None:
     redis = get_redis()
     redis_key = f"atlas:ratelimit:{key}"
     count = await redis.incr(redis_key)
@@ -15,7 +17,7 @@ async def enforce_rate_limit(key: str, limit: int, window_seconds: int) -> None:
         ttl = await redis.ttl(redis_key)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many attempts. Please wait before trying again.",
+            detail=detail,
             headers={"Retry-After": str(max(ttl, 1))},
         )
 

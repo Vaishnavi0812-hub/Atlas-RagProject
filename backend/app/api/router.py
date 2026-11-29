@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.routes import (
+    analytics,
     auth,
     chat,
     documents,
@@ -25,4 +26,5 @@ api_router.include_router(chat.router)
 api_router.include_router(lab.router)
 api_router.include_router(evaluation.router)
 api_router.include_router(insights.router)
+api_router.include_router(analytics.router)
 api_router.include_router(invitations.router)

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import WorkspaceContext, get_ws_context, require_ws_role
+from app.api.deps import WorkspaceContext, get_ws_context, limit_eval_runs, require_ws_role
 from app.core.permissions import Role
 from app.db.session import get_db
 from app.evaluation.runner import summarize
@@ -222,7 +222,7 @@ async def delete_question(dataset_id: uuid.UUID, question_id: uuid.UUID, ctx: Wo
 # ---------------------------------------------------------------- runs
 
 
-@router.post("/runs", status_code=status.HTTP_201_CREATED)
+@router.post("/runs", status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_eval_runs)])
 async def start_run(payload: RunIn, ctx: WorkspaceContext = Depends(require_ws_role(Role.EDITOR)), db: AsyncSession = Depends(get_db), queue: JobQueue = Depends(get_job_queue)):
     ds = await _dataset(db, ctx, payload.dataset_id)
     count = await db.scalar(select(func.count()).where(EvalQuestion.dataset_id == ds.id))

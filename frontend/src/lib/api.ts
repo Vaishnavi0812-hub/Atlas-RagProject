@@ -19,7 +19,9 @@ export class ApiError extends Error {
 function messageFromDetail(detail: unknown, status: number): string {
   if (detail && typeof detail === "object" && "detail" in detail) {
     const d = (detail as { detail: unknown }).detail;
-    if (typeof d === "string") return d;
+    // Unexpected server errors carry a request id to quote when reporting them.
+    const ref = (detail as { request_id?: unknown }).request_id;
+    if (typeof d === "string") return typeof ref === "string" ? `${d} Reference: ${ref.slice(0, 12)}` : d;
     // FastAPI validation errors: [{ msg, loc, ... }]
     if (Array.isArray(d) && d.length && typeof d[0]?.msg === "string") {
       return String(d[0].msg).replace(/^Value error, /, "");
@@ -658,6 +660,60 @@ export type HealthReport = {
 
 // ---------------------------------------------------------------- Endpoints
 
+// ---------------------------------------------------------------- analytics
+
+export interface AnalyticsKpis {
+  questions: number;
+  answered: number;
+  answer_errors: number;
+  answer_success_rate: number | null;
+  avg_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  avg_first_token_ms: number | null;
+  helpful: number;
+  not_helpful: number;
+  helpful_rate: number | null;
+  citation_rate: number | null;
+  active_users: number;
+  documents: number;
+  documents_processed: number;
+  documents_failed: number;
+  documents_pending: number;
+  ingestion_success_rate: number | null;
+  avg_processing_ms: number | null;
+  chunks: number;
+  entities: number;
+  relationships: number;
+  input_tokens: number;
+  output_tokens: number;
+  ai_requests: number;
+  cost_usd: number | null;
+}
+
+export interface WorkspaceAnalytics {
+  window_days: number;
+  generated_at: string;
+  kpis: AnalyticsKpis;
+  daily: { date: string; questions: number; errors: number; documents: number; failed_documents: number; tokens: number }[];
+  modes: {
+    mode: RetrievalMode;
+    questions: number;
+    avg_latency_ms: number | null;
+    p95_latency_ms: number | null;
+    avg_retrieval_ms: number | null;
+    avg_generation_ms: number | null;
+    avg_sources: number | null;
+    helpful_rate: number | null;
+  }[];
+  operations: { operation: string; requests: number; input_tokens: number; output_tokens: number; avg_latency_ms: number | null }[];
+  models: { model: string; requests: number; tokens: number }[];
+  ingestion: {
+    by_type: { file_type: string; documents: number; processed: number; avg_processing_ms: number | null }[];
+    failures: { document_id: string; filename: string; stage: string; error: string | null; at: string | null }[];
+  };
+  top_documents: { document_id: string; filename: string; citations: number; retrievals: number }[];
+}
+
 export const api = {
   health: () => apiFetch<HealthReport>("/health/dependencies"),
 
@@ -936,6 +992,9 @@ export const api = {
     compliance: (orgId: string, wsId: string) => apiFetch<ComplianceInsight[]>(`${api.insights.base(orgId, wsId)}/compliance`),
     financials: (orgId: string, wsId: string) => apiFetch<FinancialInsight[]>(`${api.insights.base(orgId, wsId)}/financials`),
   },
+
+  analytics: (orgId: string, wsId: string, days: number) =>
+    apiFetch<WorkspaceAnalytics>(`/organizations/${orgId}/workspaces/${wsId}/analytics?days=${days}`),
 };
 
 /**

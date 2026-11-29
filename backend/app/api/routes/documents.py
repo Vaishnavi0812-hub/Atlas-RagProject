@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import WorkspaceContext, get_ws_context, require_ws_role
+from app.api.deps import WorkspaceContext, get_ws_context, limit_uploads, require_ws_role
 from app.core.config import settings
 from app.core.permissions import Role, has_role
 from app.db.session import get_db
@@ -107,7 +107,7 @@ async def _enqueue(db: AsyncSession, queue: JobQueue, job: ProcessingJob, doc: D
 # --------------------------------------------------------------------------
 
 
-@router.post("", response_model=UploadResult, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=UploadResult, status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_uploads)])
 async def upload_documents(
     files: list[UploadFile] = File(...),
     ctx: WorkspaceContext = Depends(require_ws_role(Role.EDITOR)),
@@ -404,7 +404,7 @@ async def download_file(
 # --------------------------------------------------------------------------
 
 
-@router.post("/{document_id}/reprocess", response_model=DocumentOut)
+@router.post("/{document_id}/reprocess", response_model=DocumentOut, dependencies=[Depends(limit_uploads)])
 async def reprocess_document(
     document_id: uuid.UUID,
     ctx: WorkspaceContext = Depends(require_ws_role(Role.EDITOR)),

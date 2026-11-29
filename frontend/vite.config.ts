@@ -7,6 +7,11 @@ export default defineConfig({
   resolve: {
     alias: { "@": path.resolve(__dirname, "src") },
   },
+  build: {
+    // Cytoscape (~600 kB) is isolated in the lazily loaded graph page chunk;
+    // the initial bundle stays under 500 kB.
+    chunkSizeWarningLimit: 650,
+  },
   server: {
     port: 5180,
     strictPort: true,
