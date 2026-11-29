@@ -69,9 +69,28 @@ def database():
 
 
 @pytest.fixture(autouse=True)
+def fake_llm(monkeypatch):
+    """Extraction never calls a real model in tests."""
+    from app.ingestion import pipeline
+    from tests.fakes import FakeExtractionLLM
+
+    llm = FakeExtractionLLM()
+    monkeypatch.setattr(pipeline, "get_llm_provider", lambda purpose="answer": llm)
+    return llm
+
+
+@pytest.fixture(autouse=True)
 async def clean_state():
-    """Fresh tables and Redis per test; reset clients bound to the old loop."""
+    """Fresh tables, Redis and graph per test; reset clients bound to the old loop."""
     engine = create_async_engine(os.environ["DATABASE_URL"])
+    async with engine.begin() as connection:
+        # Neo4j has a single database in Community Edition, so remove only the
+        # nodes belonging to workspaces that exist in the *test* database.
+        ws_ids = [str(r[0]) for r in (await connection.execute(text("SELECT id FROM workspaces"))).all()]
+    if ws_ids:
+        async with neo4j_module.get_neo4j_driver().session() as session:
+            await session.run("MATCH (n) WHERE n.workspace_id IN $ids DETACH DELETE n", ids=ws_ids)
+        await neo4j_module.close_neo4j()
     async with engine.begin() as connection:
         tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
         await connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))

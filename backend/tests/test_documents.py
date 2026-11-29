@@ -85,7 +85,10 @@ async def test_upload_and_process_all_formats(make_user, make_org, job_queue):
 
     detail = (await owner.get(f"{_docs_url(org, ws)}/{pdf['id']}")).json()
     stages = [e["stage"] for e in detail["jobs"][0]["events"]]
-    assert stages == ["validating", "extracting", "cleaning", "metadata", "chunking", "embedding", "indexing"]
+    assert stages == [
+        "validating", "extracting", "cleaning", "metadata", "chunking",
+        "embedding", "indexing", "extracting_graph", "graph",
+    ]
     assert detail["embedding_model"].startswith("hash:")
 
     stats = (await owner.get(f"{_docs_url(org, ws)}/stats")).json()

@@ -56,5 +56,9 @@ def word_count(text: str) -> int:
     return len(re.findall(r"\S+", text))
 
 
-def plural(n: int, word: str) -> str:
-    return f"{n:,} {word}{'' if n == 1 else 's'}"
+def plural(n: int, word: str, plural_form: str | None = None) -> str:
+    if n == 1:
+        return f"{n:,} {word}"
+    if plural_form is None:
+        plural_form = word[:-1] + "ies" if word.endswith("y") and word[-2:-1] not in "aeiou" else word + "s"
+    return f"{n:,} {plural_form}"

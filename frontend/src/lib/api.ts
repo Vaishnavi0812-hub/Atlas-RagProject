@@ -246,6 +246,75 @@ export type DocumentStats = {
 
 export type DocumentFilters = { q?: string; status?: string; file_type?: string };
 
+// ---- Knowledge graph
+
+export type GraphNode = {
+  id: string;
+  name: string;
+  type: string;
+  description: string | null;
+  confidence: number | null;
+  mention_count: number;
+  document_count: number;
+  aliases: string[];
+  degree?: number;
+};
+
+export type GraphEdge = {
+  id: string;
+  source: string;
+  target: string;
+  type: string;
+  description: string | null;
+  confidence: number | null;
+  evidence_count: number;
+  document_count: number;
+};
+
+export type GraphData = { nodes: GraphNode[]; edges: GraphEdge[]; truncated: boolean; unconnected?: number };
+
+export type GraphStats = {
+  entities: number;
+  relationships: number;
+  possible_duplicates: number;
+  entity_types: Record<string, number>;
+  relationship_types: Record<string, number>;
+};
+
+export type Evidence = {
+  id: string;
+  document_id: string;
+  filename: string;
+  chunk_id: string;
+  chunk_index: number;
+  page_number: number | null;
+  evidence: string;
+  confidence: number;
+  surface_form?: string | null;
+  description?: string | null;
+};
+
+export type EntityRef = { id: string; name: string; type: string };
+export type EntityRelation = GraphEdge & { direction: "in" | "out"; other: EntityRef };
+
+export type EntityDetail = GraphNode & {
+  properties: Record<string, string>;
+  document_ids: string[];
+  outgoing: EntityRelation[];
+  incoming: EntityRelation[];
+  possible_duplicates: (EntityRef & { score: number })[];
+  mentions: Evidence[];
+  documents: { id: string; filename: string; mention_count: number }[];
+};
+
+export type GraphPath = { length: number; nodes: GraphNode[]; edges: GraphEdge[] };
+
+export type RelationshipDetail = GraphEdge & {
+  source_entity: EntityRef;
+  target_entity: EntityRef;
+  evidence: Evidence[];
+};
+
 export type WorkspaceMember = {
   user_id: string;
   email: string;
@@ -404,6 +473,25 @@ export const api = {
       `${API_BASE}${api.documents.base(orgId, wsId)}/${docId}/file`,
     downloadUrl: (orgId: string, wsId: string, docId: string) =>
       `${API_BASE}${api.documents.base(orgId, wsId)}/${docId}/download`,
+  },
+
+  graph: {
+    base: (orgId: string, wsId: string) => `/organizations/${orgId}/workspaces/${wsId}/graph`,
+    stats: (orgId: string, wsId: string) => apiFetch<GraphStats>(`${api.graph.base(orgId, wsId)}/stats`),
+    overview: (orgId: string, wsId: string, limit = 80) =>
+      apiFetch<GraphData>(`${api.graph.base(orgId, wsId)}/overview?limit=${limit}`),
+    search: (orgId: string, wsId: string, q: string) =>
+      apiFetch<GraphNode[]>(`${api.graph.base(orgId, wsId)}/search?q=${encodeURIComponent(q)}&limit=12`),
+    entity: (orgId: string, wsId: string, id: string) =>
+      apiFetch<EntityDetail>(`${api.graph.base(orgId, wsId)}/entities/${id}`),
+    neighborhood: (orgId: string, wsId: string, id: string, depth = 1) =>
+      apiFetch<GraphData>(`${api.graph.base(orgId, wsId)}/entities/${id}/neighborhood?depth=${depth}&limit=40`),
+    paths: (orgId: string, wsId: string, source: string, target: string, maxDepth = 5) =>
+      apiFetch<{ paths: GraphPath[] }>(
+        `${api.graph.base(orgId, wsId)}/paths?source=${source}&target=${target}&max_depth=${maxDepth}&limit=5`,
+      ),
+    relationship: (orgId: string, wsId: string, id: string) =>
+      apiFetch<RelationshipDetail>(`${api.graph.base(orgId, wsId)}/relationships/${id}`),
   },
 };
 

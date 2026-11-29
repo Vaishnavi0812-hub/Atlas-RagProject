@@ -12,6 +12,8 @@
   "dependencies": {
     "@tanstack/react-query": "5.62.8",
     "clsx": "2.1.1",
+    "cytoscape": "3.35.0",
+    "cytoscape-fcose": "2.2.0",
     "framer-motion": "11.15.0",
     "lucide-react": "0.468.0",
     "pdfjs-dist": "6.4.299",

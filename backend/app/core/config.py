@@ -64,17 +64,37 @@ class Settings(BaseSettings):
 
     # --- AI providers ---
     llm_provider: str = "gemini"
-    llm_model: str = "gemini-2.5-flash"
     gemini_api_key: str = ""
+    # Answer generation (chat, comparison lab).
+    llm_model: str = "gemini-3.5-flash"
+    llm_fallback_models: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["gemini-3.8-flash"])
+    # Bulk entity/relationship extraction: fast and inexpensive by default.
+    extraction_model: str = "gemini-3.5-flash-lite"
+    extraction_fallback_models: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["gemini-3.5-flash"]
+    )
     # "gemini" in normal use; "hash" is an offline, deterministic provider used
     # by the test suite (no network, no API key).
     embedding_provider: str = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
+    llm_timeout_seconds: float = 90.0
+    # Optional pricing (USD per 1M tokens) for cost estimates; unset = unknown.
+    llm_input_usd_per_mtok: float | None = None
+    llm_output_usd_per_mtok: float | None = None
 
-    @field_validator("cors_origins", mode="before")
+    # --- Knowledge graph extraction ---
+    extraction_enabled: bool = True
+    extraction_concurrency: int = 3
+    extraction_min_confidence: float = 0.5
+    # Entity resolution: merge at or above this score; between the two
+    # thresholds entities stay separate and are flagged as possible duplicates.
+    entity_merge_threshold: float = 0.85
+    entity_candidate_threshold: float = 0.72
+
+    @field_validator("cors_origins", "llm_fallback_models", "extraction_fallback_models", mode="before")
     @classmethod
-    def _split_origins(cls, value: object) -> object:
+    def _split_csv(cls, value: object) -> object:
         if isinstance(value, str) and not value.startswith("["):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value

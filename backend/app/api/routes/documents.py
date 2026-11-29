@@ -17,6 +17,7 @@ from app.api.deps import WorkspaceContext, get_ws_context, require_ws_role
 from app.core.config import settings
 from app.core.permissions import Role, has_role
 from app.db.session import get_db
+from app.graph.service import remove_document_graph
 from app.ingestion import storage
 from app.ingestion.pipeline import STAGE_LABELS
 from app.ingestion.queue import JobQueue, get_job_queue
@@ -271,7 +272,7 @@ async def document_stats(
         entities=row[5],
         relationships=row[6],
         size_bytes=row[7],
-        graph_extraction_enabled=False,
+        graph_extraction_enabled=settings.extraction_enabled,
     )
 
 
@@ -456,9 +457,18 @@ async def delete_document(
     ctx: WorkspaceContext = Depends(require_ws_role(Role.EDITOR)),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Removes vectors first (so search never returns a deleted document), then
-    the original file and the database rows (chunks and jobs cascade)."""
+    """Removes the document's graph evidence (and any entity or relationship
+    that only it supported), then its vectors, then the original file and the
+    database rows (chunks, jobs and evidence cascade)."""
     doc = await _get_document(db, ctx, document_id)
+    try:
+        await remove_document_graph(db, doc)
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        logger.exception("Graph cleanup failed for document %s", doc.id)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Could not update the knowledge graph. Try again."
+        ) from exc
     try:
         await delete_document_vectors(doc.organization_id, doc.workspace_id, doc.id)
     except Exception as exc:  # noqa: BLE001

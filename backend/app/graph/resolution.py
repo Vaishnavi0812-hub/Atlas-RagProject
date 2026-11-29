@@ -1,0 +1,327 @@
+"""Entity resolution.
+
+Decides whether two mentions refer to the same real-world entity, in two passes:
+
+1. Within a document: mentions across chunks are clustered by normalised name
+   and by the aliases the model reported ("Vendor Alpha" ↔ "Vendor Alpha
+   Components Ltd.").
+2. Against the workspace graph: each cluster is matched to an existing entity
+   of a compatible type, or becomes a new one.
+
+Scoring is conservative. Exact normalised or alias matches merge. Close
+fuzzy matches (e.g. a typo) merge only with *contextual* support: the two
+entities must share a neighbour. Anything else that is merely similar stays
+separate and is flagged as a possible duplicate rather than merged.
+"""
+
+import re
+import unicodedata
+import uuid
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+
+from app.core.config import settings
+from app.graph.schema import DOCUMENT_SCOPED_TYPES, EntityType, type_group
+
+LEGAL_SUFFIXES = {
+    "inc", "incorporated", "ltd", "limited", "llc", "llp", "corp", "corporation", "co", "company",
+    "plc", "gmbh", "ag", "bv", "nv", "sa", "sas", "srl", "spa", "pte", "pty", "kg", "oy", "ab", "as",
+}
+# Defined-term roles ("Vendor Alpha Ltd. (the "Supplier")") refer to different
+# organisations in different documents, so they are never used for matching.
+ROLE_TERMS = {
+    "supplier", "buyer", "customer", "vendor", "client", "contractor", "subcontractor", "seller",
+    "purchaser", "provider", "licensor", "licensee", "party", "parties", "company", "agreement",
+    "contract", "owner", "operator", "employer", "lessor", "lessee", "service provider",
+}
+# Descriptive words that commonly vary between a company's full and short names.
+GENERIC_ORG_WORDS = {
+    "components", "systems", "technologies", "technology", "solutions", "services", "holdings",
+    "international", "industries", "global", "enterprises", "group",
+}
+
+
+# Generic nouns that follow a product/part code ("HX-200 actuators" = "HX-200").
+GENERIC_ITEM_WORDS = {
+    "actuator", "actuators", "unit", "units", "component", "components", "part", "parts", "module",
+    "modules", "board", "boards", "kit", "kits", "device", "devices", "system", "systems", "assembly",
+    "sensor", "sensors", "product", "products", "model", "series",
+}
+ITEM_GROUPS = {"item", "asset", "technology"}
+# Generic nouns after a rule's name ("ISO 9001:2015 standard" = "ISO 9001:2015").
+GENERIC_GOVERNANCE_WORDS = {
+    "standard", "standards", "regulation", "regulations", "directive", "act", "policy", "policies",
+    "framework", "requirements", "guidelines", "rules", "code", "law",
+}
+
+
+def item_core(normalized: str) -> str | None:
+    """For coded items, the name without trailing generic nouns, if it still
+    contains a code with digits ("hx 200 actuators" → "hx 200"); else None."""
+    tokens = normalized.split()
+    while len(tokens) > 1 and tokens[-1] in GENERIC_ITEM_WORDS:
+        tokens.pop()
+    core = " ".join(tokens)
+    return core if re.search(r"\d", core) else None
+
+
+def governance_core(normalized: str) -> str | None:
+    """A rule's name without trailing generic nouns, if specific enough to
+    identify it: it contains a number ("iso 9001 2015") or 2+ words."""
+    tokens = normalized.split()
+    while len(tokens) > 1 and tokens[-1] in GENERIC_GOVERNANCE_WORDS:
+        tokens.pop()
+    core = " ".join(tokens)
+    return core if re.search(r"\d", core) or len(tokens) >= 2 else None
+
+
+def specific_core(normalized: str, group: str) -> str | None:
+    if group in ITEM_GROUPS:
+        return item_core(normalized)
+    if group == "governance":
+        return governance_core(normalized)
+    return None
+
+
+def normalize_name(name: str) -> str:
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    text = text.replace("&", " and ")
+    text = re.sub(r"\bb\.\s?v\b\.?", "bv", text)  # "B.V." → "bv"
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    tokens = text.split()
+    if tokens and tokens[0] == "the":
+        tokens = tokens[1:]
+    while len(tokens) > 1 and tokens[-1] in LEGAL_SUFFIXES:
+        tokens.pop()
+    return " ".join(tokens)
+
+
+def core_name(normalized: str) -> str:
+    """Organisation name without generic descriptors ("vendor alpha components" → "vendor alpha")."""
+    tokens = [t for t in normalized.split() if t not in GENERIC_ORG_WORDS]
+    return " ".join(tokens) if tokens else normalized
+
+
+def match_score(a_names: set[str], b_names: set[str], group: str) -> float:
+    """Similarity of two entities given all their normalised names/aliases."""
+    if a_names & b_names:
+        return 1.0
+    if group == "organization":
+        a_core = {core_name(n) for n in a_names}
+        b_core = {core_name(n) for n in b_names}
+        # Require at least two tokens so "Alpha" alone doesn't match "Alpha Bank".
+        if any(len(c.split()) >= 2 for c in a_core & b_core):
+            return 0.92
+    a_specific = {c for c in (specific_core(n, group) for n in a_names) if c}
+    b_specific = {c for c in (specific_core(n, group) for n in b_names) if c}
+    if a_specific & b_specific:
+        return 0.92
+    best = 0.0
+    for a in a_names:
+        for b in b_names:
+            if min(len(a), len(b)) < 4:
+                continue
+            best = max(best, SequenceMatcher(None, a, b).ratio())
+    # Codes like "HX-200" vs "HX-300" differ only in digits: never fuzzy-merge those.
+    if best and any(re.search(r"\d", n) for n in a_names | b_names):
+        digits_a = {re.sub(r"\D", "", n) for n in a_names}
+        digits_b = {re.sub(r"\D", "", n) for n in b_names}
+        if not digits_a & digits_b:
+            return min(best, settings.entity_candidate_threshold - 0.01)
+    return best * 0.9  # fuzzy matches are never as strong as exact ones
+
+
+# ---------------------------------------------------------------- data
+
+
+@dataclass
+class Mention:
+    """One grounded entity extraction from one chunk."""
+
+    chunk_id: uuid.UUID
+    name: str
+    type: EntityType
+    description: str
+    aliases: list[str]
+    properties: dict[str, str]
+    evidence: str
+    confidence: float
+
+    @property
+    def names(self) -> set[str]:
+        return {n for n in (normalize_name(x) for x in [self.name, *self.aliases]) if n and n not in ROLE_TERMS}
+
+
+@dataclass
+class Cluster:
+    """Mentions in one document believed to be the same entity."""
+
+    mentions: list[Mention] = field(default_factory=list)
+    entity_id: uuid.UUID | None = None
+    is_new: bool = True
+    neighbor_names: set[str] = field(default_factory=set)
+
+    @property
+    def type(self) -> EntityType:
+        # Most frequent type; ties go to the most confident mention.
+        counts: dict[EntityType, float] = {}
+        for m in self.mentions:
+            counts[m.type] = counts.get(m.type, 0) + 1 + m.confidence / 10
+        return max(counts, key=counts.get)
+
+    @property
+    def group(self) -> str:
+        return type_group(self.type)
+
+    @property
+    def names(self) -> set[str]:
+        out: set[str] = set()
+        for m in self.mentions:
+            out |= m.names
+        return out
+
+    @property
+    def display_name(self) -> str:
+        # The longest surface form is usually the most complete ("… Ltd.").
+        return max((m.name for m in self.mentions), key=lambda n: (len(n), n))
+
+    @property
+    def description(self) -> str:
+        return max(self.mentions, key=lambda m: (m.confidence, len(m.description))).description
+
+    @property
+    def confidence(self) -> float:
+        return max(m.confidence for m in self.mentions)
+
+    @property
+    def properties(self) -> dict[str, str]:
+        props: dict[str, str] = {}
+        for m in sorted(self.mentions, key=lambda m: m.confidence):
+            props.update(m.properties)
+        return props
+
+
+@dataclass
+class ExistingEntity:
+    id: uuid.UUID
+    name: str
+    type: str
+    group: str
+    names: set[str]
+    document_scope: str | None
+    neighbor_names: set[str] = field(default_factory=set)
+
+
+@dataclass
+class PossibleDuplicate:
+    entity_id: uuid.UUID
+    other_id: uuid.UUID
+    score: float
+
+
+# ---------------------------------------------------------------- pass 1
+
+
+def cluster_document_mentions(mentions: list[Mention]) -> list[Cluster]:
+    """Union mentions that share a normalised name or alias within a group."""
+    parent = list(range(len(mentions)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    index: dict[tuple[str, str], int] = {}
+    for i, mention in enumerate(mentions):
+        group = type_group(mention.type)
+        for name in mention.names:
+            key = (group, name)
+            if key in index:
+                parent[find(i)] = find(index[key])
+            else:
+                index[key] = i
+        # Organisation short/long forms ("Vendor Alpha" ~ "Vendor Alpha Components")
+        # and coded items with descriptive nouns ("HX-200" ~ "HX-200 actuators").
+        for name in mention.names:
+            core = None
+            if group == "organization":
+                candidate = core_name(name)
+                core = candidate if len(candidate.split()) >= 2 else None
+            else:
+                core = specific_core(name, group)
+            if core:
+                key = (group, f"core:{core}")
+                if key in index:
+                    parent[find(i)] = find(index[key])
+                else:
+                    index[key] = i
+
+    clusters: dict[int, Cluster] = {}
+    for i, mention in enumerate(mentions):
+        clusters.setdefault(find(i), Cluster()).mentions.append(mention)
+    return list(clusters.values())
+
+
+# ---------------------------------------------------------------- pass 2
+
+
+def resolve_against_workspace(
+    clusters: list[Cluster], existing: list[ExistingEntity], document_id: uuid.UUID
+) -> list[PossibleDuplicate]:
+    """Assign each cluster an entity id (existing or new). Returns flagged
+    possible duplicates. Mutates clusters in place."""
+    merge_at = settings.entity_merge_threshold
+    flag_at = settings.entity_candidate_threshold
+    duplicates: list[PossibleDuplicate] = []
+    by_group: dict[str, list[ExistingEntity]] = {}
+    for entity in existing:
+        by_group.setdefault(entity.group, []).append(entity)
+
+    for cluster in clusters:
+        candidates = by_group.get(cluster.group, [])
+        if cluster.type in DOCUMENT_SCOPED_TYPES:
+            # Literal values only merge within the same document.
+            candidates = [c for c in candidates if c.document_scope == str(document_id)]
+
+        best: tuple[float, ExistingEntity] | None = None
+        flagged: list[tuple[float, ExistingEntity]] = []
+        for candidate in candidates:
+            score = match_score(cluster.names, candidate.names, cluster.group)
+            if merge_at > score >= flag_at and cluster.neighbor_names & candidate.neighbor_names:
+                # Contextual support: they're connected to the same things.
+                score = max(score, merge_at)
+            if score >= merge_at and (best is None or score > best[0]):
+                best = (score, candidate)
+            elif score >= flag_at:
+                flagged.append((score, candidate))
+
+        if best is not None:
+            cluster.entity_id = best[1].id
+            cluster.is_new = False
+        else:
+            cluster.entity_id = uuid.uuid4()
+            cluster.is_new = True
+        for score, candidate in flagged:
+            if candidate.id != cluster.entity_id:
+                duplicates.append(PossibleDuplicate(cluster.entity_id, candidate.id, round(score, 3)))
+
+        # Make new entities matchable by later clusters in this same batch.
+        if cluster.is_new:
+            new = ExistingEntity(
+                id=cluster.entity_id,
+                name=cluster.display_name,
+                type=cluster.type.value,
+                group=cluster.group,
+                names=cluster.names,
+                document_scope=str(document_id) if cluster.type in DOCUMENT_SCOPED_TYPES else None,
+                neighbor_names=cluster.neighbor_names,
+            )
+            by_group.setdefault(cluster.group, []).append(new)
+    return duplicates
+
+
+def relationship_id(workspace_id: uuid.UUID, source_id: uuid.UUID, rel_type: str, target_id: uuid.UUID) -> uuid.UUID:
+    """Stable id for the (source, type, target) edge so evidence from many
+    documents accumulates on one relationship."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"atlas:{workspace_id}:{source_id}:{rel_type}:{target_id}")

@@ -6,13 +6,15 @@ ATLAS turns business documents such as contracts, financial reports and policies
 
 *Example:* "Which projects are at risk if Vendor Alpha fails to deliver, and do any have contracts expiring soon?" The answer connects facts from four separate documents.
 
-> 🚧 In active development. Multi-tenant accounts and the document ingestion pipeline are complete; the knowledge graph and GraphRAG engine are being built now.
+> 🚧 In active development. Multi-tenant accounts, document ingestion and the knowledge graph are complete; the GraphRAG question-answering engine is being built now.
 
 ## Highlights
 
 - **Multi-tenant SaaS architecture:** organizations, workspaces and role-based access (Owner / Admin / Editor / Viewer), enforced on the backend across PostgreSQL, Neo4j and Qdrant
 - **Secure authentication:** bcrypt, JWT in httpOnly cookies, token revocation, rate limiting and email-bound invitation links
 - **Asynchronous ingestion pipeline:** PDF, DOCX, TXT and Markdown are validated, extracted, cleaned, chunked with source offsets and embedded into Qdrant by a background worker, with live progress, retries and clean deletion
+- **Knowledge graph construction:** an LLM extracts typed entities and relationships with structured output; every fact must quote verbatim evidence or it is discarded; entities are resolved across documents ("Vendor Alpha" = "Vendor Alpha Components Ltd.") and stored in Neo4j with full provenance
+- **Interactive graph explorer:** Cytoscape.js view with search, type filters, neighbourhood expansion, multi-hop path finding and the source passage behind every node and edge
 - **GraphRAG engine** *(in progress):* Standard RAG, GraphRAG and Hybrid retrieval, with a lab that compares the three on the same questions
 - **Polished product UI:** custom design system, animated interactions, responsive layout
 - **Tested:** integration tests cover authentication, permissions, ingestion and tenant isolation

@@ -1,11 +1,11 @@
 """Document ingestion pipeline.
 
-    validate → extract → clean → metadata → chunk → embed → index → complete
+    validate → extract → clean → metadata → chunk → embed → index
+             → extract entities & relationships → resolve & build graph → complete
 
 Each stage is timed and recorded on the ProcessingJob (`events`), and the
 document's `stage`/`progress` are committed as work proceeds so the UI can show
-real progress. Knowledge-graph stages (entity/relationship extraction, entity
-resolution, graph construction) slot in after indexing.
+real progress.
 
 Failure handling:
   * A failure marks the job and document `failed` with a user-presentable
@@ -25,14 +25,18 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, select
 
 from app.ai.embeddings import EmbeddingError, get_embedding_provider
+from app.ai.llm import LLMError, LLMUsage, get_llm_provider
+from app.core.config import settings
 from app.db.session import SessionLocal
+from app.graph.extraction import ChunkGraph, extract_chunk
+from app.graph.service import build_document_graph, remove_document_graph
 from app.ingestion import storage
 from app.ingestion.chunking import chunk_pages
 from app.ingestion.cleaning import clean_text, plural, word_count
 from app.ingestion.extraction import ExtractionError, Page, extract
 from app.ingestion.validation import FileValidationError, sniff_content
 from app.ingestion.vector_store import ChunkVector, delete_document_vectors, upsert_chunk_vectors
-from app.models import Document, DocumentChunk, ProcessingJob, Workspace
+from app.models import AIUsageEvent, Document, DocumentChunk, ProcessingJob, Workspace
 from app.schemas.workspace import resolve_workspace_settings
 
 logger = logging.getLogger(__name__)
@@ -46,6 +50,8 @@ STAGE_LABELS = {
     "chunking": "Chunking",
     "embedding": "Generating embeddings",
     "indexing": "Storing vectors",
+    "extracting_graph": "Extracting entities & relationships",
+    "graph": "Building knowledge graph",
     "completed": "Completed",
     "failed": "Failed",
 }
@@ -53,16 +59,19 @@ STAGE_LABELS = {
 # Progress (0–100) at the *start* of each stage.
 STAGE_PROGRESS = {
     "validating": 2,
-    "extracting": 8,
-    "cleaning": 22,
-    "metadata": 26,
-    "chunking": 30,
-    "embedding": 36,
-    "indexing": 88,
+    "extracting": 5,
+    "cleaning": 12,
+    "metadata": 14,
+    "chunking": 16,
+    "embedding": 20,
+    "indexing": 48,
+    "extracting_graph": 52,
+    "graph": 93,
 }
-EMBED_PROGRESS_END = 86
+EMBED_PROGRESS_END = 46
+GRAPH_EXTRACTION_PROGRESS_END = 92
 
-USER_ERRORS = (FileValidationError, ExtractionError, EmbeddingError)
+USER_ERRORS = (FileValidationError, ExtractionError, EmbeddingError, LLMError)
 
 
 class DocumentGone(Exception):
@@ -87,6 +96,7 @@ class Run:
         self.org_id = doc.organization_id
         self.ws_id = doc.workspace_id
         self.current_stage = "queued"
+        self.usage: list[AIUsageEvent] = []
 
     async def ensure_document(self) -> None:
         exists = await self.db.scalar(select(Document.id).where(Document.id == self.doc.id))
@@ -254,6 +264,21 @@ async def _run_stages(run: Run) -> None:
         if len(vectors) != len(rows):
             raise EmbeddingError("The embedding provider returned an unexpected number of vectors.")
         doc.embedding_model = provider.identifier
+        run.usage.append(
+            AIUsageEvent(
+                organization_id=doc.organization_id,
+                workspace_id=doc.workspace_id,
+                document_id=doc.id,
+                operation="embedding",
+                provider=provider.name,
+                model=provider.model,
+                request_count=max(1, -(-len(rows) // batch)),
+                input_tokens=tokens,
+                output_tokens=0,
+                latency_ms=event_ms(event),
+                details={"vectors": len(vectors)},
+            )
+        )
         event["detail"] = f"{plural(len(vectors), 'vector')} · {provider.model}" + (
             f" · {tokens:,} tokens" if tokens else ""
         )
@@ -283,6 +308,102 @@ async def _run_stages(run: Run) -> None:
         await run.ensure_document()
         event["detail"] = f"{plural(len(vectors), 'point')} in Qdrant"
 
+    if settings.extraction_enabled:
+        await _build_graph(run, rows)
+    for usage in run.usage:
+        db.add(usage)
+
+
+def event_ms(event: dict) -> int:
+    started = datetime.fromisoformat(event["started_at"])
+    return round((_now() - started).total_seconds() * 1000)
+
+
+async def _build_graph(run: "Run", rows: list[DocumentChunk]) -> None:
+    db, doc = run.db, run.doc
+    title = (doc.doc_metadata or {}).get("title")
+
+    async with run.stage("extracting_graph") as event:
+        llm = get_llm_provider("extraction")
+        semaphore = asyncio.Semaphore(max(1, settings.extraction_concurrency))
+        results: list[tuple[DocumentChunk, ChunkGraph] | None] = [None] * len(rows)
+        failures: list[str] = []
+        totals = {"usage": LLMUsage(model=llm.model), "done": 0}
+        models_used: dict[str, int] = {}
+        span = GRAPH_EXTRACTION_PROGRESS_END - STAGE_PROGRESS["extracting_graph"]
+
+        async def work(i: int, row: DocumentChunk) -> None:
+            async with semaphore:
+                try:
+                    graph, call_usage = await extract_chunk(llm, row.content, doc.filename, title)
+                    results[i] = (row, graph)
+                    totals["usage"] = totals["usage"] + call_usage
+                    models_used[call_usage.model] = models_used.get(call_usage.model, 0) + 1
+                except LLMError as exc:
+                    failures.append(str(exc))
+                totals["done"] += 1
+
+        tasks = [asyncio.create_task(work(i, row)) for i, row in enumerate(rows)]
+        pending = set(tasks)
+        try:
+            while pending:
+                _, pending = await asyncio.wait(pending, timeout=1.0)
+                await run.ensure_document()
+                await run.set_progress(
+                    "extracting_graph",
+                    STAGE_PROGRESS["extracting_graph"] + round(span * totals["done"] / len(rows)),
+                )
+        finally:
+            for task in pending:
+                task.cancel()
+        for task in tasks:
+            task.result()  # surface unexpected (non-LLM) errors
+
+        succeeded = [r for r in results if r is not None]
+        if len(failures) * 2 > len(rows):
+            raise LLMError(failures[0])
+        usage = totals["usage"]
+        entity_total = sum(len(g.entities) for _, g in succeeded)
+        rel_total = sum(len(g.relationships) for _, g in succeeded)
+        dropped = sum(g.dropped for _, g in succeeded)
+        if models_used:
+            run.usage.append(
+                AIUsageEvent(
+                    organization_id=doc.organization_id,
+                    workspace_id=doc.workspace_id,
+                    document_id=doc.id,
+                    operation="extraction",
+                    provider=llm.name,
+                    model=max(models_used, key=models_used.get),
+                    request_count=sum(models_used.values()),
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    latency_ms=event_ms(event),
+                    details={"models": models_used, "failed_chunks": len(failures), "dropped_items": dropped},
+                )
+            )
+        event["detail"] = (
+            f"{plural(entity_total, 'entity mention')} · {plural(rel_total, 'relationship')}"
+            f" · {usage.input_tokens + usage.output_tokens:,} tokens"
+            + (f" · {plural(dropped, 'ungrounded item')} dropped" if dropped else "")
+            + (f" · {plural(len(failures), 'chunk')} skipped" if failures else "")
+        )
+
+    async with run.stage("graph") as event:
+        result = await build_document_graph(db, doc, succeeded)
+        doc.entity_count = result.entities
+        doc.relationship_count = result.relationships
+        await run.ensure_document()
+        event["detail"] = (
+            f"{plural(result.entities, 'entity')} ({result.new_entities} new, {result.merged_entities} merged)"
+            f" · {plural(result.relationships, 'relationship')}"
+            + (
+                f" · {plural(result.possible_duplicates, 'possible duplicate')} flagged"
+                if result.possible_duplicates
+                else ""
+            )
+        )
+
 
 async def _discard_vectors(org_id: uuid.UUID, ws_id: uuid.UUID, doc_id: uuid.UUID) -> None:
     try:
@@ -297,8 +418,12 @@ async def _mark_failed(db, run: Run, job_id: uuid.UUID, message: str, started: f
     if doc is None or job is None:
         await _discard_vectors(run.org_id, run.ws_id, run.doc_id)
         return "cancelled"
-    # Don't leave a half-indexed document searchable.
+    # Don't leave a half-indexed document searchable or half-built in the graph.
     await _discard_vectors(run.org_id, run.ws_id, run.doc_id)
+    try:
+        await remove_document_graph(db, doc)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not remove graph evidence for document %s", run.doc_id)
     await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == run.doc_id))
     finished = _now()
     elapsed = round((time.perf_counter() - started) * 1000)
@@ -321,6 +446,8 @@ async def _mark_failed(db, run: Run, job_id: uuid.UUID, message: str, started: f
     doc.status = "failed"
     doc.error = message
     doc.chunk_count = 0
+    doc.entity_count = 0
+    doc.relationship_count = 0
     doc.processing_completed_at = finished
     doc.processing_ms = elapsed
     await db.commit()

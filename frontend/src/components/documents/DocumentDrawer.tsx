@@ -268,8 +268,8 @@ function Overview({ doc }: { doc: DocumentDetail }) {
         <Fact label="Pages" value={doc.page_count ?? (doc.file_type === "pdf" ? "—" : "Unpaginated")} />
         <Fact label="Words" value={doc.word_count !== null ? formatNumber(doc.word_count) : "—"} />
         <Fact label="Chunks" value={formatNumber(doc.chunk_count)} />
-        <Fact label="Entities" value={<span title="Extracted when the knowledge graph is built">{doc.entity_count || "—"}</span>} />
-        <Fact label="Relationships" value={<span title="Extracted when the knowledge graph is built">{doc.relationship_count || "—"}</span>} />
+        <Fact label="Entities" value={doc.status === "completed" ? formatNumber(doc.entity_count) : "—"} />
+        <Fact label="Relationships" value={doc.status === "completed" ? formatNumber(doc.relationship_count) : "—"} />
         <Fact label="Processing time" value={formatDuration(doc.processing_ms)} />
         <Fact label="Uploaded" value={formatDate(doc.created_at)} />
         <Fact label="Embedding model" value={<span className="font-mono text-xs">{doc.embedding_model?.split(":").slice(1, 2)[0] ?? "—"}</span>} />
@@ -295,7 +295,9 @@ function Overview({ doc }: { doc: DocumentDetail }) {
 
 // ---------------------------------------------------------------- Processing
 
-const PIPELINE = ["validating", "extracting", "cleaning", "metadata", "chunking", "embedding", "indexing"];
+const PIPELINE = [
+  "validating", "extracting", "cleaning", "metadata", "chunking", "embedding", "indexing", "extracting_graph", "graph",
+];
 const PIPELINE_LABEL: Record<string, string> = {
   validating: "File validation",
   extracting: "Text extraction",
@@ -304,6 +306,8 @@ const PIPELINE_LABEL: Record<string, string> = {
   chunking: "Chunking",
   embedding: "Embedding generation",
   indexing: "Vector storage",
+  extracting_graph: "Entity & relationship extraction",
+  graph: "Entity resolution & knowledge graph",
 };
 
 function Processing({ doc }: { doc: DocumentDetail }) {
@@ -354,15 +358,6 @@ function Processing({ doc }: { doc: DocumentDetail }) {
               </motion.li>
             );
           })}
-          <li className="relative flex gap-3">
-            <span className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-graphite-900/[0.06] text-graphite-400 ring-4 ring-sand-50">
-              <span className="h-1.5 w-1.5 rounded-full bg-current" />
-            </span>
-            <div className="pt-0.5">
-              <p className="text-sm text-graphite-400">Entity &amp; relationship extraction → knowledge graph</p>
-              <p className="mt-0.5 text-xs text-graphite-400">Added in the knowledge-graph stage.</p>
-            </div>
-          </li>
         </ol>
         {job.settings_snapshot.chunk_size && (
           <p className="mt-2 font-mono text-[0.65rem] uppercase tracking-wider text-graphite-400">

@@ -12,5 +12,9 @@ def configure_logging() -> None:
         stream=sys.stdout,
     )
     # Keep chatty third-party loggers quiet.
-    for noisy in ("neo4j", "httpx", "httpcore", "asyncio", "multipart", "watchfiles", "google_genai"):
+    for noisy in (
+        "neo4j", "httpx", "httpcore", "asyncio", "multipart", "python_multipart", "watchfiles", "google_genai",
+    ):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    # Informational schema hints (e.g. "property not yet in database" on an empty graph).
+    logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)

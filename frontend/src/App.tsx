@@ -1,10 +1,11 @@
 import { Navigate, createBrowserRouter, RouterProvider } from "react-router-dom";
-import { BarChart3, FlaskConical, MessagesSquare, Network, Scale } from "lucide-react";
+import { BarChart3, FlaskConical, MessagesSquare, Scale } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { RedirectIfAuthed, RequireAuth } from "@/components/auth/Guards";
 import { TenantProvider } from "@/context/TenantContext";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
+import { GraphPage } from "@/pages/GraphPage";
 import { SystemPage } from "@/pages/SystemPage";
 import { UpcomingPage } from "@/pages/UpcomingPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -57,20 +58,7 @@ const router = createBrowserRouter([
       { index: true, element: <OverviewPage /> },
       { path: "system", element: <SystemPage /> },
       { path: "documents", element: <DocumentsPage /> },
-      {
-        path: "graph",
-        element: (
-          <UpcomingPage
-            eyebrow="Workspace · Knowledge Graph"
-            title="Knowledge graph"
-            description="Entities and relationships extracted from your documents, each traceable to the text that supports it."
-            icon={Network}
-            emptyTitle="The graph is empty"
-            emptyDescription="Vendors, products, contracts and projects will appear here as connected nodes after documents are processed."
-            stage={4}
-          />
-        ),
-      },
+      { path: "graph", element: <GraphPage /> },
       {
         path: "chat",
         element: (
