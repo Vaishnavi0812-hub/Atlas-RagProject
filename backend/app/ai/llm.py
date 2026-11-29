@@ -10,7 +10,7 @@ import json
 import logging
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TypeVar
@@ -50,6 +50,14 @@ class StructuredResult[M: BaseModel]:
     usage: LLMUsage
 
 
+@dataclass
+class StreamChunk:
+    """One streamed delta; the final chunk carries `usage` and empty text."""
+
+    text: str = ""
+    usage: LLMUsage | None = None
+
+
 class LLMProvider(ABC):
     name: str
     model: str
@@ -59,6 +67,10 @@ class LLMProvider(ABC):
         self, *, system: str, prompt: str, schema: type[T], temperature: float = 0.0
     ) -> StructuredResult[T]:
         """Return output validated against `schema` (a Pydantic model)."""
+
+    @abstractmethod
+    def stream_text(self, *, system: str, prompt: str, temperature: float = 0.2) -> AsyncIterator[StreamChunk]:
+        """Stream a free-text answer; the last chunk reports token usage."""
 
 
 class _Overloaded(Exception):
@@ -77,7 +89,14 @@ class GeminiLLMProvider(LLMProvider):
     RETRYABLE = {429, 500, 502, 503, 504}
     ATTEMPTS_PER_MODEL = 3
 
-    def __init__(self, api_key: str, model: str, timeout_seconds: float, fallback_models: list[str] | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout_seconds: float,
+        fallback_models: list[str] | None = None,
+        thinking_level: str | None = None,
+    ):
         if not api_key:
             raise LLMError("GEMINI_API_KEY is not configured. Add it to .env and restart the worker.")
         from google import genai
@@ -94,6 +113,7 @@ class GeminiLLMProvider(LLMProvider):
         )
         self.model = model
         self.models = [model, *[m for m in (fallback_models or []) if m != model]]
+        self.thinking = types.ThinkingConfig(thinking_level=thinking_level) if thinking_level else None
 
     async def _call_model(self, model: str, call: Callable[[str], Awaitable]):
         from google.genai import errors
@@ -139,6 +159,7 @@ class GeminiLLMProvider(LLMProvider):
             response_mime_type="application/json",
             response_schema=schema,
             temperature=temperature,
+            thinking_config=self.thinking,
         )
         started = time.perf_counter()
         model, response = await self._with_fallback(
@@ -161,6 +182,61 @@ class GeminiLLMProvider(LLMProvider):
             raise LLMError("The model returned output that did not match the expected schema.") from exc
         return StructuredResult(value=value, usage=usage)
 
+    async def stream_text(self, *, system, prompt, temperature=0.2):
+        from google.genai import errors
+
+        config = self._types.GenerateContentConfig(
+            system_instruction=system, temperature=temperature, thinking_config=self.thinking
+        )
+        started = time.perf_counter()
+
+        async def open_stream(m: str):
+            # The SDK sends the request lazily, so read the first chunk here:
+            # errors at the start of a stream then trigger retries/fallback.
+            stream = await self._client.aio.models.generate_content_stream(model=m, contents=prompt, config=config)
+            first = await anext(stream, None)
+            return stream, first
+
+        # Fallback applies to opening the stream; once tokens flow we stay on that model.
+        model, (stream, first) = await self._with_fallback(open_stream)
+
+        async def chunks():
+            if first is not None:
+                yield first
+            async for chunk in stream:
+                yield chunk
+
+        usage_meta = None
+        try:
+            async for chunk in chunks():
+                if chunk.usage_metadata is not None:
+                    usage_meta = chunk.usage_metadata
+                text = chunk.text or ""
+                if text:
+                    yield StreamChunk(text=text)
+        except errors.APIError as exc:
+            raise LLMError(f"The answer stream was interrupted ({getattr(exc, 'code', '?')}).") from exc
+        yield StreamChunk(
+            usage=LLMUsage(
+                model=model,
+                input_tokens=getattr(usage_meta, "prompt_token_count", 0) or 0,
+                output_tokens=(getattr(usage_meta, "candidates_token_count", 0) or 0)
+                + (getattr(usage_meta, "thoughts_token_count", 0) or 0),
+                latency_ms=round((time.perf_counter() - started) * 1000),
+            )
+        )
+
+
+def estimate_cost_usd(usage: LLMUsage) -> float | None:
+    """Cost estimate from configured per-million-token prices; None if unknown."""
+    if settings.llm_input_usd_per_mtok is None or settings.llm_output_usd_per_mtok is None:
+        return None
+    return round(
+        usage.input_tokens / 1e6 * settings.llm_input_usd_per_mtok
+        + usage.output_tokens / 1e6 * settings.llm_output_usd_per_mtok,
+        6,
+    )
+
 
 @lru_cache
 def get_llm_provider(purpose: str = "answer") -> LLMProvider:
@@ -176,5 +252,6 @@ def get_llm_provider(purpose: str = "answer") -> LLMProvider:
             model=model,
             timeout_seconds=settings.llm_timeout_seconds,
             fallback_models=fallbacks,
+            thinking_level=(settings.llm_thinking_level or None) if purpose != "extraction" else None,
         )
     raise LLMError(f"Unknown LLM provider '{settings.llm_provider}'.")

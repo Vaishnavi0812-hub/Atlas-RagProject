@@ -2,6 +2,7 @@
 
 from app.db.base import Base
 from app.models.activity import ActivityEvent
+from app.models.chat import Conversation, Message
 from app.models.document import Document, DocumentChunk, ProcessingJob
 from app.models.graph import AIUsageEvent, EntityMention, RelationshipEvidence
 from app.models.organization import Invitation, Organization, OrganizationMember
@@ -12,10 +13,12 @@ __all__ = [
     "AIUsageEvent",
     "ActivityEvent",
     "Base",
+    "Conversation",
     "Document",
     "DocumentChunk",
     "EntityMention",
     "Invitation",
+    "Message",
     "Organization",
     "OrganizationMember",
     "ProcessingJob",

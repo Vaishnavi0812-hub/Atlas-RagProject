@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     # Answer generation (chat, comparison lab).
     llm_model: str = "gemini-3.5-flash"
     llm_fallback_models: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["gemini-3.8-flash"])
+    # Gemini "thinking" depth for answers: "low" halves latency versus the
+    # default while keeping multi-step reasoning. Empty = model default.
+    llm_thinking_level: str = "low"
     # Bulk entity/relationship extraction: fast and inexpensive by default.
     extraction_model: str = "gemini-3.5-flash-lite"
     extraction_fallback_models: Annotated[list[str], NoDecode] = Field(
@@ -91,6 +94,16 @@ class Settings(BaseSettings):
     # thresholds entities stay separate and are flagged as possible duplicates.
     entity_merge_threshold: float = 0.85
     entity_candidate_threshold: float = 0.72
+
+    # --- Retrieval defaults (each request may override within limits) ---
+    rag_top_k: int = 8
+    rag_score_threshold: float = 0.35
+    rag_graph_depth: int = 4
+    rag_max_facts: int = 25
+    rag_context_chunks: int = 10
+    rag_context_token_limit: int = 6000
+    rag_vector_weight: float = 0.5
+    rag_history_turns: int = 3
 
     @field_validator("cors_origins", "llm_fallback_models", "extraction_fallback_models", mode="before")
     @classmethod

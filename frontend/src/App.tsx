@@ -1,11 +1,12 @@
 import { Navigate, createBrowserRouter, RouterProvider } from "react-router-dom";
-import { BarChart3, FlaskConical, MessagesSquare, Scale } from "lucide-react";
+import { BarChart3, FlaskConical, Scale } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { RedirectIfAuthed, RequireAuth } from "@/components/auth/Guards";
 import { TenantProvider } from "@/context/TenantContext";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
 import { GraphPage } from "@/pages/GraphPage";
+import { ChatPage } from "@/pages/ChatPage";
 import { SystemPage } from "@/pages/SystemPage";
 import { UpcomingPage } from "@/pages/UpcomingPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -59,20 +60,7 @@ const router = createBrowserRouter([
       { path: "system", element: <SystemPage /> },
       { path: "documents", element: <DocumentsPage /> },
       { path: "graph", element: <GraphPage /> },
-      {
-        path: "chat",
-        element: (
-          <UpcomingPage
-            eyebrow="Workspace · Ask ATLAS"
-            title="Ask ATLAS"
-            description="Ask questions that span many documents. Choose Standard RAG, GraphRAG or Hybrid GraphRAG retrieval."
-            icon={MessagesSquare}
-            emptyTitle="No conversations yet"
-            emptyDescription="Answers will cite their source documents and show the relationship paths used to reach them."
-            stage={5}
-          />
-        ),
-      },
+      { path: "chat", element: <ChatPage /> },
       {
         path: "lab",
         element: (

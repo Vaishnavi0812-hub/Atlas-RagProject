@@ -38,13 +38,30 @@ const TABS: { id: Tab; label: string; icon: typeof FileText }[] = [
   { id: "preview", label: "Preview", icon: ScanEye },
 ];
 
-export function DocumentDrawer({ docId, onClose }: { docId: string | null; onClose: () => void }) {
+/** Where to land when opened from a citation: a page and/or a specific chunk. */
+export type DocumentFocus = { page?: number; chunkId?: string; chunkIndex?: number };
+
+export function DocumentDrawer({
+  docId,
+  onClose,
+  focus,
+}: {
+  docId: string | null;
+  onClose: () => void;
+  focus?: DocumentFocus;
+}) {
   const [tab, setTab] = useState<Tab>("overview");
   const { data: doc, isLoading, isError } = useDocument(docId);
+  const focusKey = `${docId}:${focus?.page ?? ""}:${focus?.chunkId ?? ""}`;
 
   useEffect(() => {
-    if (docId) setTab("overview");
-  }, [docId]);
+    if (!docId) return;
+    // Citations open at the evidence: PDF page view, otherwise the passage.
+    if (focus?.page && doc?.file_type === "pdf") setTab("preview");
+    else if (focus?.chunkId) setTab("chunks");
+    else setTab("overview");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusKey, doc?.file_type]);
 
   useEffect(() => {
     if (!docId) return;
@@ -86,7 +103,7 @@ export function DocumentDrawer({ docId, onClose }: { docId: string | null; onClo
                 )}
               </div>
             ) : (
-              <DrawerContent doc={doc} tab={tab} setTab={setTab} onClose={onClose} />
+              <DrawerContent doc={doc} tab={tab} setTab={setTab} onClose={onClose} focus={focus} />
             )}
           </motion.aside>
         </div>
@@ -101,11 +118,13 @@ function DrawerContent({
   tab,
   setTab,
   onClose,
+  focus,
 }: {
   doc: DocumentDetail;
   tab: Tab;
   setTab: (t: Tab) => void;
   onClose: () => void;
+  focus?: DocumentFocus;
 }) {
   const { orgId, wsId, workspace } = useWorkspaceIds();
   const { reprocess, remove } = useDocumentActions();
@@ -198,8 +217,8 @@ function DrawerContent({
           >
             {tab === "overview" && <Overview doc={doc} />}
             {tab === "processing" && <Processing doc={doc} />}
-            {tab === "chunks" && <Chunks doc={doc} />}
-            {tab === "preview" && <Preview doc={doc} />}
+            {tab === "chunks" && <Chunks doc={doc} focus={focus} />}
+            {tab === "preview" && <Preview doc={doc} page={focus?.page} />}
           </motion.div>
         </AnimatePresence>
       </div>
@@ -398,8 +417,8 @@ function JobRow({ job }: { job: ProcessingJob }) {
 
 // ---------------------------------------------------------------- Chunks
 
-function Chunks({ doc }: { doc: DocumentDetail }) {
-  const [limit, setLimit] = useState(20);
+function Chunks({ doc, focus }: { doc: DocumentDetail; focus?: DocumentFocus }) {
+  const [limit, setLimit] = useState(Math.max(20, (focus?.chunkIndex ?? 0) + 5));
   const { data, isLoading, isFetching } = useChunks(doc.id, doc.status === "completed", limit);
 
   if (doc.status !== "completed") {
@@ -414,7 +433,17 @@ function Chunks({ doc }: { doc: DocumentDetail }) {
         {data.total} {data.total === 1 ? "chunk" : "chunks"}. Each is an exact passage of the cleaned text, embedded and stored with its source location.
       </p>
       {data.items.map((chunk) => (
-        <article key={chunk.id} className="rounded-xl bg-white/80 p-4 ring-1 ring-graphite-900/[0.06]">
+        <article
+          key={chunk.id}
+          ref={chunk.id === focus?.chunkId ? (el) => el?.scrollIntoView({ block: "center" }) : undefined}
+          className={cn(
+            "rounded-xl p-4 ring-1",
+            chunk.id === focus?.chunkId
+              ? "bg-persimmon-50 ring-2 ring-persimmon-500"
+              : "bg-white/80 ring-graphite-900/[0.06]",
+          )}
+        >
+          {chunk.id === focus?.chunkId && <p className="eyebrow mb-2 text-persimmon-600">Cited passage</p>}
           <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.65rem] uppercase tracking-wider text-graphite-500">
             <span className="text-persimmon-600">#{chunk.chunk_index + 1}</span>
             {chunk.page_number !== null && (
@@ -442,7 +471,7 @@ function Chunks({ doc }: { doc: DocumentDetail }) {
 
 // ---------------------------------------------------------------- Preview
 
-function Preview({ doc }: { doc: DocumentDetail }) {
+function Preview({ doc, page }: { doc: DocumentDetail; page?: number }) {
   const { orgId, wsId } = useWorkspaceIds();
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -467,7 +496,7 @@ function Preview({ doc }: { doc: DocumentDetail }) {
   if (doc.file_type === "pdf") {
     return (
       <Suspense fallback={<Skeleton className="h-[70vh] w-full rounded-xl" />}>
-        <PdfViewer url={url} />
+        <PdfViewer url={url} initialPage={page} />
       </Suspense>
     );
   }

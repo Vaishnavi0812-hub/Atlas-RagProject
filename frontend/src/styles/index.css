@@ -51,6 +51,58 @@
   }
 }
 
+@layer components {
+  /* Typography for model answers (Markdown). */
+  .atlas-prose {
+    @apply text-[0.94rem] leading-[1.7] text-graphite-800;
+  }
+  .atlas-prose > * + * {
+    @apply mt-3;
+  }
+  .atlas-prose h1,
+  .atlas-prose h2,
+  .atlas-prose h3 {
+    @apply mt-5 font-display text-lg font-medium text-graphite-900;
+  }
+  .atlas-prose h3 {
+    @apply text-base;
+  }
+  .atlas-prose strong {
+    @apply font-semibold text-graphite-900;
+  }
+  .atlas-prose ul {
+    @apply list-disc space-y-1.5 pl-5 marker:text-persimmon-500;
+  }
+  .atlas-prose ol {
+    @apply list-decimal space-y-1.5 pl-5 marker:font-mono marker:text-xs marker:text-graphite-500;
+  }
+  .atlas-prose li > ul,
+  .atlas-prose li > ol {
+    @apply mt-1.5;
+  }
+  .atlas-prose hr {
+    @apply my-5 border-graphite-900/10;
+  }
+  .atlas-prose code {
+    @apply rounded bg-graphite-900/[0.06] px-1 py-0.5 font-mono text-[0.82em];
+  }
+  .atlas-prose table {
+    @apply w-full border-collapse text-sm;
+  }
+  .atlas-prose th,
+  .atlas-prose td {
+    @apply border-b border-graphite-900/10 px-2 py-1.5 text-left;
+  }
+  .atlas-prose blockquote {
+    @apply border-l-2 border-gold-500 pl-3 text-graphite-600;
+  }
+  /* Blinking caret while an answer streams in. */
+  .atlas-streaming > :last-child::after {
+    content: "";
+    @apply ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse bg-persimmon-500;
+  }
+}
+
 @layer utilities {
   .scrollbar-thin {
     scrollbar-width: thin;

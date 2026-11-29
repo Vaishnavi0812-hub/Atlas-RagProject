@@ -67,7 +67,7 @@ export function DocumentsPage() {
   const openDocument = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set("doc", id);
-    else next.delete("doc");
+    else ["doc", "page", "chunk", "ci"].forEach((k) => next.delete(k));
     setParams(next, { replace: !id });
   };
 
@@ -186,7 +186,15 @@ export function DocumentsPage() {
         <DocumentTable docs={docs.data ?? []} canEdit={canEdit} onOpen={openDocument} />
       )}
 
-      <DocumentDrawer docId={openDoc} onClose={() => openDocument(null)} />
+      <DocumentDrawer
+        docId={openDoc}
+        onClose={() => openDocument(null)}
+        focus={{
+          page: params.get("page") ? Number(params.get("page")) : undefined,
+          chunkId: params.get("chunk") ?? undefined,
+          chunkIndex: params.get("ci") ? Number(params.get("ci")) : undefined,
+        }}
+      />
       {workspace && <IngestionSettingsModal open={showSettings} onClose={() => setShowSettings(false)} workspace={workspace} />}
     </div>
   );

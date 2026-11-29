@@ -72,10 +72,12 @@ def database():
 def fake_llm(monkeypatch):
     """Extraction never calls a real model in tests."""
     from app.ingestion import pipeline
+    from app.rag import engine
     from tests.fakes import FakeExtractionLLM
 
     llm = FakeExtractionLLM()
     monkeypatch.setattr(pipeline, "get_llm_provider", lambda purpose="answer": llm)
+    monkeypatch.setattr(engine, "get_llm_provider", lambda purpose="answer": llm)
     return llm
 
 

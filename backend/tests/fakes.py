@@ -9,7 +9,7 @@ deletion) be tested without network calls.
 import re
 from dataclasses import dataclass, field
 
-from app.ai.llm import LLMError, LLMProvider, LLMUsage, StructuredResult
+from app.ai.llm import LLMError, LLMProvider, LLMUsage, StreamChunk, StructuredResult
 from app.graph.schema import ChunkExtraction, ExtractedEntity, ExtractedProperty, ExtractedRelationship
 
 # name, type, aliases, properties
@@ -50,9 +50,31 @@ class FakeExtractionLLM(LLMProvider):
     fabricate: bool = False
     calls: list[str] = field(default_factory=list)
 
+    fail_answers: bool = False
+    answers: int = 0
+
+    async def stream_text(self, *, system, prompt, temperature=0.2):
+        """Deterministic 'answer': cites the first two sources and echoes the
+        graph facts it was given, so tests can inspect what reached the model."""
+        if self.fail_answers:
+            raise LLMError("Gemini is unavailable right now (fake). Try again shortly.")
+        self.answers += 1
+        sources = len(re.findall(r"^\[(\d+)\] ", prompt, flags=re.MULTILINE))
+        cites = "".join(f"[{i}]" for i in range(1, min(sources, 2) + 1))
+        yield StreamChunk(text=f"Based on the documents {cites}. ")
+        for line in prompt.splitlines():
+            if line.startswith("- ") and "—" in line:
+                yield StreamChunk(text=f"\n{line}")
+        yield StreamChunk(usage=LLMUsage(model="fake-answer", input_tokens=len(prompt) // 4, output_tokens=30, latency_ms=1))
+
     async def generate_structured(self, *, system, prompt, schema, temperature=0.0):
         if self.fail_all:
             raise LLMError("Gemini is unavailable right now (fake). Try again shortly.")
+        if schema.__name__ == "QueryAnalysis":
+            return self._analyse(prompt, schema)
+        if schema.__name__ == "FollowUps":
+            value = schema(questions=["What does Contract 123 cover?", "Who supplies the HX-200?"])
+            return StructuredResult(value=value, usage=LLMUsage(model=self.model, input_tokens=20, output_tokens=10))
         text = prompt.split('"""')[1] if '"""' in prompt else prompt
         self.calls.append(text)
         entities = []
@@ -105,3 +127,20 @@ class FakeExtractionLLM(LLMProvider):
             )
         value = schema.model_validate(ChunkExtraction(entities=entities, relationships=relationships).model_dump())
         return StructuredResult(value=value, usage=LLMUsage(model=self.model, input_tokens=100, output_tokens=40, latency_ms=1))
+
+    def _analyse(self, prompt: str, schema):
+        question = prompt.split("QUESTION:", 1)[-1].strip()
+        standalone = question
+        # Resolve a follow-up reference using the conversation, like the real model.
+        if "CONVERSATION SO FAR" in prompt and "that contract" in question.lower():
+            standalone = re.sub(r"(?i)that contract", "Contract 123", question)
+        entities = [
+            {"name": n, "type": t}
+            for n, t, aliases, _ in ENTITIES
+            if any(x.lower() in standalone.lower() for x in [n, *aliases])
+        ]
+        targets = ["Project", "Contract"] if "project" in standalone.lower() else []
+        value = schema.model_validate(
+            {"standalone_question": standalone, "entities": entities, "target_types": targets, "relation_types": ["SUPPLIES", "USES"]}
+        )
+        return StructuredResult(value=value, usage=LLMUsage(model=self.model, input_tokens=50, output_tokens=20))

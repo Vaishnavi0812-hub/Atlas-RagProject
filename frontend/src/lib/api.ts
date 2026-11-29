@@ -309,6 +309,155 @@ export type EntityDetail = GraphNode & {
 
 export type GraphPath = { length: number; nodes: GraphNode[]; edges: GraphEdge[] };
 
+// ---- Chat
+
+export type RetrievalMode = "standard" | "graph" | "hybrid";
+
+export type RetrievalSettings = {
+  top_k: number;
+  score_threshold: number;
+  graph_depth: number;
+  max_facts: number;
+  context_chunks: number;
+  context_token_limit: number;
+  rerank: boolean;
+  vector_weight: number;
+};
+
+export type Conversation = { id: string; title: string; mode: RetrievalMode; created_at: string; updated_at: string };
+
+export type AnswerSource = {
+  index: number;
+  chunk_id: string;
+  document_id: string;
+  filename: string;
+  page_number: number | null;
+  chunk_index: number;
+  excerpt: string;
+  score: number;
+  vector_score: number | null;
+  graph_score: number | null;
+  origins: ("vector" | "graph")[];
+  cited: boolean;
+};
+
+export type AnswerFact = {
+  relationship_id: string;
+  source: EntityRef;
+  type: string;
+  target: EntityRef;
+  description: string | null;
+  evidence: string | null;
+  confidence: number;
+  score: number;
+  hop: number;
+  source_index: number | null;
+};
+
+export type PathStep = { id?: string; name?: string; type: string; relationship_id?: string; forward?: boolean };
+
+export type AnswerGraph = {
+  entities?: (EntityRef & { matched_from: string | null })[];
+  facts?: AnswerFact[];
+  paths?: PathStep[][];
+};
+
+export type RetrievalStep = { name: string; label: string; detail: string; ms: number };
+
+export type ChatMessage = {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant";
+  content: string;
+  mode: RetrievalMode | null;
+  status: "streaming" | "complete" | "error" | "interrupted";
+  error: string | null;
+  question: string | null;
+  sources: AnswerSource[];
+  graph: AnswerGraph;
+  steps: RetrievalStep[];
+  followups: string[];
+  settings: Partial<RetrievalSettings>;
+  metrics: {
+    latency_ms?: number;
+    retrieval_ms?: number;
+    generation_ms?: number;
+    first_token_ms?: number | null;
+    answer_model?: string | null;
+    input_tokens?: number;
+    output_tokens?: number;
+    cost_usd?: number | null;
+    sources?: number;
+    facts?: number;
+    cited_sources?: number;
+  };
+  feedback: 1 | -1 | null;
+  created_at: string | null;
+};
+
+export type StreamHandlers = {
+  onRetrieval?: (data: { steps: RetrievalStep[]; sources: AnswerSource[]; graph: AnswerGraph }) => void;
+  onToken?: (text: string) => void;
+  onDone?: (message: ChatMessage) => void;
+  onError?: (message: string) => void;
+};
+
+/** POST that returns server-sent events (EventSource can't send POST bodies). */
+export async function streamEvents(path: string, body: unknown, handlers: StreamHandlers, signal?: AbortSignal) {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (e) {
+    if ((e as Error).name !== "AbortError") handlers.onError?.("Couldn’t reach the server.");
+    return;
+  }
+  if (!response.ok || !response.body) {
+    let detail: unknown;
+    try {
+      detail = await response.json();
+    } catch {
+      detail = undefined;
+    }
+    handlers.onError?.(messageFromDetail(detail, response.status));
+    return;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let split: number;
+      while ((split = buffer.indexOf("\n\n")) !== -1) {
+        const block = buffer.slice(0, split);
+        buffer = buffer.slice(split + 2);
+        let event = "message";
+        let data = "";
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event: ")) event = line.slice(7);
+          else if (line.startsWith("data: ")) data += line.slice(6);
+        }
+        if (!data) continue;
+        const payload = JSON.parse(data);
+        if (event === "retrieval") handlers.onRetrieval?.(payload);
+        else if (event === "token") handlers.onToken?.(payload.text);
+        else if (event === "done") handlers.onDone?.(payload.message);
+        else if (event === "error") handlers.onError?.(payload.message);
+      }
+    }
+  } catch (e) {
+    if ((e as Error).name !== "AbortError") handlers.onError?.("The connection was interrupted.");
+  }
+}
+
 export type RelationshipDetail = GraphEdge & {
   source_entity: EntityRef;
   target_entity: EntityRef;
@@ -492,6 +641,41 @@ export const api = {
       ),
     relationship: (orgId: string, wsId: string, id: string) =>
       apiFetch<RelationshipDetail>(`${api.graph.base(orgId, wsId)}/relationships/${id}`),
+  },
+
+  chat: {
+    base: (orgId: string, wsId: string) => `/organizations/${orgId}/workspaces/${wsId}/conversations`,
+    list: (orgId: string, wsId: string) => apiFetch<Conversation[]>(api.chat.base(orgId, wsId)),
+    create: (orgId: string, wsId: string, mode: RetrievalMode) =>
+      apiFetch<Conversation>(api.chat.base(orgId, wsId), { method: "POST", body: json({ mode }) }),
+    rename: (orgId: string, wsId: string, id: string, title: string) =>
+      apiFetch<Conversation>(`${api.chat.base(orgId, wsId)}/${id}`, { method: "PATCH", body: json({ title }) }),
+    remove: (orgId: string, wsId: string, id: string) =>
+      apiFetch<void>(`${api.chat.base(orgId, wsId)}/${id}`, { method: "DELETE" }),
+    messages: (orgId: string, wsId: string, id: string) =>
+      apiFetch<ChatMessage[]>(`${api.chat.base(orgId, wsId)}/${id}/messages`),
+    feedback: (orgId: string, wsId: string, convId: string, messageId: string, rating: -1 | 0 | 1) =>
+      apiFetch<{ feedback: number | null }>(`${api.chat.base(orgId, wsId)}/${convId}/messages/${messageId}/feedback`, {
+        method: "POST",
+        body: json({ rating }),
+      }),
+    ask: (
+      orgId: string,
+      wsId: string,
+      convId: string,
+      body: { content: string; mode: RetrievalMode; settings?: Partial<RetrievalSettings> },
+      handlers: StreamHandlers,
+      signal?: AbortSignal,
+    ) => streamEvents(`${api.chat.base(orgId, wsId)}/${convId}/messages`, body, handlers, signal),
+    regenerate: (
+      orgId: string,
+      wsId: string,
+      convId: string,
+      messageId: string,
+      body: { mode?: RetrievalMode; settings?: Partial<RetrievalSettings> },
+      handlers: StreamHandlers,
+      signal?: AbortSignal,
+    ) => streamEvents(`${api.chat.base(orgId, wsId)}/${convId}/messages/${messageId}/regenerate`, body, handlers, signal),
   },
 };
 
