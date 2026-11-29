@@ -72,6 +72,20 @@ class FakeExtractionLLM(LLMProvider):
             raise LLMError("Gemini is unavailable right now (fake). Try again shortly.")
         if schema.__name__ == "QueryAnalysis":
             return self._analyse(prompt, schema)
+        if schema.__name__ == "JudgeVerdict":
+            # Deterministic judge: each answer line is a claim, supported if it
+            # names something present in the sources.
+            sources_text = prompt.split("SOURCES:", 1)[-1].split("ANSWER:", 1)[0].lower()
+            answer = prompt.split("ANSWER:", 1)[-1]
+            claims = [line.strip("- ").strip() for line in answer.splitlines() if line.strip()]
+            value = schema.model_validate({
+                "claims": [{"claim": c, "supported": any(w.lower() in sources_text for w in re.findall(r"[A-Z][\w-]+ \w+", c)) or "Based on" in c} for c in claims],
+                "answer_relevance": 0.9,
+                "correctness": 0.8 if "EXPECTED ANSWER" in prompt else None,
+                "relevant_sources": [1],
+                "rationale": "Fake judge verdict.",
+            })
+            return StructuredResult(value=value, usage=LLMUsage(model=self.model, input_tokens=60, output_tokens=25))
         if schema.__name__ == "FollowUps":
             value = schema(questions=["What does Contract 123 cover?", "Who supplies the HX-200?"])
             return StructuredResult(value=value, usage=LLMUsage(model=self.model, input_tokens=20, output_tokens=10))

@@ -10,7 +10,8 @@ from app.db.qdrant import close_qdrant, ensure_collection
 from app.db.session import engine
 from app.ingestion.pipeline import process_document as run_pipeline
 from app.ingestion.pipeline import recover_interrupted_jobs
-from app.ingestion.queue import INGEST_FUNCTION, redis_settings
+from app.evaluation.runner import run_evaluation as run_eval
+from app.ingestion.queue import EVALUATION_FUNCTION, INGEST_FUNCTION, redis_settings
 
 configure_logging()
 logger = logging.getLogger("atlas.worker")
@@ -21,6 +22,13 @@ async def process_document(ctx: dict, job_id: str) -> str:
 
 
 process_document.__name__ = INGEST_FUNCTION
+
+
+async def run_evaluation(ctx: dict, run_id: str) -> str:
+    return await run_eval(uuid.UUID(run_id))
+
+
+run_evaluation.__name__ = EVALUATION_FUNCTION
 
 
 async def startup(ctx: dict) -> None:
@@ -38,7 +46,7 @@ async def shutdown(ctx: dict) -> None:
 
 
 class WorkerSettings:
-    functions = [process_document]
+    functions = [process_document, run_evaluation]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = redis_settings()

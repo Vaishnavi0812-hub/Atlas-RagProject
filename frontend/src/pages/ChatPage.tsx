@@ -97,6 +97,19 @@ export function ChatPage() {
 
   useEffect(() => () => abort.current?.abort(), []);
 
+  // Deep links from Insights: /chat?ask=…&mode=graph starts a new conversation once.
+  const asked = useRef(false);
+  useEffect(() => {
+    const q = params.get("ask");
+    if (!q || asked.current || !orgId || !wsId) return;
+    asked.current = true;
+    const m = params.get("mode") as RetrievalMode | null;
+    if (m && MODES.some((x) => x.value === m)) setMode(m);
+    setParams({}, { replace: true });
+    void sendWith(q, m && MODES.some((x) => x.value === m) ? m : mode, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId, wsId]);
+
   const patch = useCallback((id: string, update: (m: ChatMessage) => ChatMessage) => {
     setMessages((list) => list.map((m) => (m.id === id ? update(m) : m)));
   }, []);
@@ -128,9 +141,12 @@ export function ChatPage() {
     [patch, qc, wsId],
   );
 
-  const send = async (text: string) => {
+  const send = (text: string) => sendWith(text, mode, convId);
+
+  const sendWith = async (text: string, useMode: RetrievalMode, existing: string | null) => {
     if (!orgId || !wsId || streamingId) return;
-    let conversation = convId;
+    const mode = useMode;
+    let conversation = existing;
     if (!conversation) {
       try {
         const created = await api.chat.create(orgId, wsId, mode);

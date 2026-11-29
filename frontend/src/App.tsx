@@ -1,5 +1,5 @@
 import { Navigate, createBrowserRouter, RouterProvider } from "react-router-dom";
-import { BarChart3, FlaskConical, Scale } from "lucide-react";
+import { BarChart3 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { RedirectIfAuthed, RequireAuth } from "@/components/auth/Guards";
 import { TenantProvider } from "@/context/TenantContext";
@@ -7,6 +7,9 @@ import { OverviewPage } from "@/pages/OverviewPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
 import { GraphPage } from "@/pages/GraphPage";
 import { ChatPage } from "@/pages/ChatPage";
+import { LabPage } from "@/pages/LabPage";
+import { EvaluationPage } from "@/pages/EvaluationPage";
+import { InsightsPage } from "@/pages/InsightsPage";
 import { SystemPage } from "@/pages/SystemPage";
 import { UpcomingPage } from "@/pages/UpcomingPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -61,34 +64,9 @@ const router = createBrowserRouter([
       { path: "documents", element: <DocumentsPage /> },
       { path: "graph", element: <GraphPage /> },
       { path: "chat", element: <ChatPage /> },
-      {
-        path: "lab",
-        element: (
-          <UpcomingPage
-            eyebrow="Intelligence · Comparison Lab"
-            title="RAG vs GraphRAG"
-            description="Run one question through all three retrieval strategies and compare answers, evidence, latency and cost side by side."
-            icon={Scale}
-            emptyTitle="No comparisons run"
-            emptyDescription="Comparisons use the same workspace and documents for every mode, so differences reflect retrieval alone."
-            stage={6}
-          />
-        ),
-      },
-      {
-        path: "evaluation",
-        element: (
-          <UpcomingPage
-            eyebrow="Intelligence · Evaluation"
-            title="Evaluation & experiments"
-            description="Build question datasets with expected answers and evidence, then measure retrieval and answer quality."
-            icon={FlaskConical}
-            emptyTitle="No datasets yet"
-            emptyDescription="Precision@K, Recall@K, MRR, faithfulness and relevance will be computed from real evaluation runs."
-            stage={6}
-          />
-        ),
-      },
+      { path: "insights", element: <InsightsPage /> },
+      { path: "lab", element: <LabPage /> },
+      { path: "evaluation", element: <EvaluationPage /> },
       {
         path: "analytics",
         element: (

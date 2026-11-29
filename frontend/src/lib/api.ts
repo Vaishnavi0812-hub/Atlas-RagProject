@@ -395,6 +395,160 @@ export type ChatMessage = {
   created_at: string | null;
 };
 
+// ---- Comparison lab & evaluation
+
+export type Scores = {
+  precision_at_k?: number;
+  recall_at_k?: number;
+  mrr?: number;
+  hit_at_k?: boolean;
+  k?: number;
+  faithfulness?: number | null;
+  answer_relevance?: number;
+  correctness?: number | null;
+  context_relevance?: number | null;
+  citation_coverage?: number | null;
+  claims_total?: number;
+  claims_supported?: number;
+  unsupported_claims?: string[];
+  judge_rationale?: string;
+  judge_error?: string;
+};
+
+export type ModeResult = {
+  mode: RetrievalMode;
+  error?: string;
+  question?: string;
+  answer?: string;
+  sources?: AnswerSource[];
+  graph?: AnswerGraph;
+  steps?: RetrievalStep[];
+  metrics?: {
+    latency_ms: number;
+    retrieval_ms: number;
+    generation_ms: number;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: number | null;
+    answer_model: string | null;
+    sources: number;
+    facts: number;
+    documents: number;
+    judge_tokens?: number;
+  };
+  scores?: Scores;
+};
+
+export type ComparisonSummary = {
+  id: string;
+  question: string;
+  created_at: string;
+  modes: RetrievalMode[];
+  scores: Record<string, Scores>;
+  latency: Record<string, number | null>;
+};
+
+export type EvalDataset = { id: string; name: string; description: string | null; questions: number; created_at: string };
+export type EvalQuestion = { id: string; question: string; expected_answer: string | null; expected_document_ids: string[]; tags: string[] };
+export type ModeSummary = {
+  questions: number;
+  errors: number;
+  precision_at_k: number | null;
+  recall_at_k: number | null;
+  mrr: number | null;
+  faithfulness: number | null;
+  answer_relevance: number | null;
+  correctness: number | null;
+  context_relevance: number | null;
+  citation_coverage: number | null;
+  retrieval_success: number | null;
+  answered_rate: number | null;
+  latency_avg_ms: number | null;
+  latency_p50_ms: number | null;
+  input_tokens: number;
+  output_tokens: number;
+  judge_tokens: number;
+  cost_usd: number | null;
+  human_rating: number | null;
+  human_rated: number;
+};
+export type EvalRun = {
+  id: string;
+  dataset_id: string;
+  name: string;
+  modes: RetrievalMode[];
+  settings: Partial<RetrievalSettings>;
+  k: number;
+  use_judge: boolean;
+  status: "queued" | "running" | "completed" | "failed";
+  progress: number;
+  total: number;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  summary: Record<string, ModeSummary>;
+};
+export type EvalResult = {
+  id: string;
+  question_id: string | null;
+  question: string;
+  expected_answer: string | null;
+  expected_document_ids: string[];
+  mode: RetrievalMode;
+  answer: string;
+  retrieved_document_ids: string[];
+  sources: { index: number; document_id: string; filename: string; page_number: number | null; origins: string[] }[];
+  metrics: Scores & { sources?: number; facts?: number; answered?: boolean; cost_usd?: number | null };
+  latency_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  error: string | null;
+  human_rating: number | null;
+  human_note: string | null;
+};
+
+// ---- Insights
+
+export type Evidence2 = { text: string; document_id: string; chunk_id: string; filename: string; page_number: number | null; chunk_index: number };
+export type ExpiryInfo = { expiry_date: string | null; days_to_expiry: number | null; expiry_status: "expired" | "expiring_soon" | "active" | "unknown" };
+export type VendorInsight = EntityRef & {
+  items: (EntityRef & { relation: string[]; single_source: boolean; products: EntityRef[]; projects: EntityRef[]; evidence: Evidence2 | null })[];
+  projects: EntityRef[];
+  contracts: (EntityRef & ExpiryInfo & { via_project: string })[];
+  single_source_items: number;
+};
+export type ContractInsight = ExpiryInfo & {
+  id: string;
+  name: string;
+  description: string | null;
+  document_count: number;
+  expiry_evidence: Evidence2 | null;
+  values: { id: string; name: string; amount?: string; currency?: string; period?: string }[];
+  value_evidence: Evidence2 | null;
+  parties: EntityRef[];
+  covers: EntityRef[];
+};
+export type ComplianceInsight = EntityRef & {
+  description: string | null;
+  governs: (EntityRef & { relation: string })[];
+  responsible: (EntityRef & { relation: string })[];
+  related: (EntityRef & { relation: string })[];
+  documents: { id: string; filename: string }[];
+  evidence: Evidence2 | null;
+};
+export type FinancialInsight = {
+  id: string;
+  name: string;
+  description: string | null;
+  amount: string | null;
+  currency: string | null;
+  period: string | null;
+  unit: string | null;
+  subjects: (EntityRef & { relation: string })[];
+  evidence: Evidence2 | null;
+};
+
 export type StreamHandlers = {
   onRetrieval?: (data: { steps: RetrievalStep[]; sources: AnswerSource[]; graph: AnswerGraph }) => void;
   onToken?: (text: string) => void;
@@ -676,6 +830,111 @@ export const api = {
       handlers: StreamHandlers,
       signal?: AbortSignal,
     ) => streamEvents(`${api.chat.base(orgId, wsId)}/${convId}/messages/${messageId}/regenerate`, body, handlers, signal),
+  },
+
+  lab: {
+    base: (orgId: string, wsId: string) => `/organizations/${orgId}/workspaces/${wsId}/lab`,
+    history: (orgId: string, wsId: string) => apiFetch<ComparisonSummary[]>(`${api.lab.base(orgId, wsId)}/comparisons`),
+    get: (orgId: string, wsId: string, id: string) =>
+      apiFetch<ComparisonSummary & { results: Record<string, ModeResult>; expected_answer: string | null; expected_document_ids: string[] }>(
+        `${api.lab.base(orgId, wsId)}/comparisons/${id}`,
+      ),
+    remove: (orgId: string, wsId: string, id: string) =>
+      apiFetch<void>(`${api.lab.base(orgId, wsId)}/comparisons/${id}`, { method: "DELETE" }),
+    compare: async (
+      orgId: string,
+      wsId: string,
+      body: {
+        question: string;
+        modes: RetrievalMode[];
+        settings?: Partial<RetrievalSettings>;
+        evaluate: boolean;
+        expected_answer?: string | null;
+        expected_document_ids?: string[];
+        k?: number;
+      },
+      handlers: { onResult: (r: ModeResult) => void; onDone: (id: string) => void; onError: (m: string) => void },
+      signal?: AbortSignal,
+    ) => {
+      // Reuses the SSE reader; lab events are "started", "result" and "done".
+      const response = await fetch(`${API_BASE}${api.lab.base(orgId, wsId)}/compare`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      }).catch((e) => {
+        if ((e as Error).name !== "AbortError") handlers.onError("Couldn’t reach the server.");
+        return null;
+      });
+      if (!response) return;
+      if (!response.ok || !response.body) {
+        let detail: unknown;
+        try {
+          detail = await response.json();
+        } catch {
+          detail = undefined;
+        }
+        handlers.onError(messageFromDetail(detail, response.status));
+        return;
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let split: number;
+        while ((split = buffer.indexOf("\n\n")) !== -1) {
+          const block = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          const event = block.match(/^event: (.+)$/m)?.[1];
+          const data = block.match(/^data: (.+)$/m)?.[1];
+          if (!event || !data) continue;
+          const payload = JSON.parse(data);
+          if (event === "result") handlers.onResult(payload);
+          else if (event === "done") handlers.onDone(payload.id);
+        }
+      }
+    },
+  },
+
+  evaluation: {
+    base: (orgId: string, wsId: string) => `/organizations/${orgId}/workspaces/${wsId}/evaluation`,
+    datasets: (orgId: string, wsId: string) => apiFetch<EvalDataset[]>(`${api.evaluation.base(orgId, wsId)}/datasets`),
+    createDataset: (orgId: string, wsId: string, name: string, description?: string) =>
+      apiFetch<EvalDataset>(`${api.evaluation.base(orgId, wsId)}/datasets`, { method: "POST", body: json({ name, description }) }),
+    createSample: (orgId: string, wsId: string) =>
+      apiFetch<EvalDataset>(`${api.evaluation.base(orgId, wsId)}/datasets/sample`, { method: "POST" }),
+    dataset: (orgId: string, wsId: string, id: string) =>
+      apiFetch<EvalDataset & { questions: EvalQuestion[] }>(`${api.evaluation.base(orgId, wsId)}/datasets/${id}`),
+    removeDataset: (orgId: string, wsId: string, id: string) =>
+      apiFetch<void>(`${api.evaluation.base(orgId, wsId)}/datasets/${id}`, { method: "DELETE" }),
+    addQuestion: (orgId: string, wsId: string, datasetId: string, q: Omit<EvalQuestion, "id">) =>
+      apiFetch<EvalQuestion>(`${api.evaluation.base(orgId, wsId)}/datasets/${datasetId}/questions`, { method: "POST", body: json(q) }),
+    updateQuestion: (orgId: string, wsId: string, datasetId: string, id: string, q: Omit<EvalQuestion, "id">) =>
+      apiFetch<EvalQuestion>(`${api.evaluation.base(orgId, wsId)}/datasets/${datasetId}/questions/${id}`, { method: "PUT", body: json(q) }),
+    removeQuestion: (orgId: string, wsId: string, datasetId: string, id: string) =>
+      apiFetch<void>(`${api.evaluation.base(orgId, wsId)}/datasets/${datasetId}/questions/${id}`, { method: "DELETE" }),
+    runs: (orgId: string, wsId: string) => apiFetch<EvalRun[]>(`${api.evaluation.base(orgId, wsId)}/runs`),
+    run: (orgId: string, wsId: string, id: string) =>
+      apiFetch<EvalRun & { results: EvalResult[] }>(`${api.evaluation.base(orgId, wsId)}/runs/${id}`),
+    startRun: (orgId: string, wsId: string, body: { dataset_id: string; modes: RetrievalMode[]; k: number; use_judge: boolean; name?: string }) =>
+      apiFetch<EvalRun>(`${api.evaluation.base(orgId, wsId)}/runs`, { method: "POST", body: json(body) }),
+    removeRun: (orgId: string, wsId: string, id: string) =>
+      apiFetch<void>(`${api.evaluation.base(orgId, wsId)}/runs/${id}`, { method: "DELETE" }),
+    rate: (orgId: string, wsId: string, resultId: string, rating: number | null, note?: string | null) =>
+      apiFetch<EvalResult>(`${api.evaluation.base(orgId, wsId)}/results/${resultId}`, { method: "PATCH", body: json({ rating, note }) }),
+  },
+
+  insights: {
+    base: (orgId: string, wsId: string) => `/organizations/${orgId}/workspaces/${wsId}/insights`,
+    vendors: (orgId: string, wsId: string) => apiFetch<VendorInsight[]>(`${api.insights.base(orgId, wsId)}/vendors`),
+    contracts: (orgId: string, wsId: string) =>
+      apiFetch<{ expiring_soon_days: number; contracts: ContractInsight[] }>(`${api.insights.base(orgId, wsId)}/contracts`),
+    compliance: (orgId: string, wsId: string) => apiFetch<ComplianceInsight[]>(`${api.insights.base(orgId, wsId)}/compliance`),
+    financials: (orgId: string, wsId: string) => apiFetch<FinancialInsight[]>(`${api.insights.base(orgId, wsId)}/financials`),
   },
 };
 

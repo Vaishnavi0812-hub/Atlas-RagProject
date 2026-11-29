@@ -71,13 +71,15 @@ def database():
 @pytest.fixture(autouse=True)
 def fake_llm(monkeypatch):
     """Extraction never calls a real model in tests."""
+    from app.api.routes import lab
+    from app.evaluation import runner
     from app.ingestion import pipeline
     from app.rag import engine
     from tests.fakes import FakeExtractionLLM
 
     llm = FakeExtractionLLM()
-    monkeypatch.setattr(pipeline, "get_llm_provider", lambda purpose="answer": llm)
-    monkeypatch.setattr(engine, "get_llm_provider", lambda purpose="answer": llm)
+    for module in (pipeline, engine, lab, runner):
+        monkeypatch.setattr(module, "get_llm_provider", lambda purpose="answer": llm)
     return llm
 
 
@@ -109,9 +111,21 @@ class RecordingQueue:
 
     def __init__(self):
         self.job_ids: list[uuid.UUID] = []
+        self.eval_ids: list[uuid.UUID] = []
 
     async def enqueue_ingestion(self, job_id: uuid.UUID) -> None:
         self.job_ids.append(job_id)
+
+    async def enqueue_evaluation(self, run_id: uuid.UUID) -> None:
+        self.eval_ids.append(run_id)
+
+    async def drain_evaluations(self) -> list[str]:
+        from app.evaluation.runner import run_evaluation
+
+        results = []
+        while self.eval_ids:
+            results.append(await run_evaluation(self.eval_ids.pop(0)))
+        return results
 
     async def drain(self) -> list[str]:
         from app.ingestion.pipeline import process_document

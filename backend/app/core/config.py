@@ -67,7 +67,11 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     # Answer generation (chat, comparison lab).
     llm_model: str = "gemini-3.5-flash"
-    llm_fallback_models: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["gemini-3.8-flash"])
+    # Tried in order when a model is overloaded; the lite model last keeps
+    # answers flowing (at some quality cost) when larger models are saturated.
+    llm_fallback_models: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    )
     # Gemini "thinking" depth for answers: "low" halves latency versus the
     # default while keeping multi-step reasoning. Empty = model default.
     llm_thinking_level: str = "low"
@@ -81,7 +85,8 @@ class Settings(BaseSettings):
     embedding_provider: str = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
-    llm_timeout_seconds: float = 90.0
+    llm_timeout_seconds: float = 45.0
+    llm_first_token_timeout_seconds: float = 20.0
     # Optional pricing (USD per 1M tokens) for cost estimates; unset = unknown.
     llm_input_usd_per_mtok: float | None = None
     llm_output_usd_per_mtok: float | None = None

@@ -8,6 +8,7 @@ import {
   Network,
   Scale,
   Settings,
+  Telescope,
   type LucideIcon,
 } from "lucide-react";
 
@@ -33,6 +34,7 @@ export const NAVIGATION: NavSection[] = [
   {
     title: "Intelligence",
     items: [
+      { label: "Insights", path: "/insights", icon: Telescope, description: "Vendors, contracts, compliance" },
       { label: "Comparison Lab", path: "/lab", icon: Scale, description: "RAG vs GraphRAG" },
       { label: "Evaluation", path: "/evaluation", icon: FlaskConical, description: "Datasets & experiments" },
       { label: "Analytics", path: "/analytics", icon: BarChart3, description: "Usage & performance" },

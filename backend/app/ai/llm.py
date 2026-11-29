@@ -77,6 +77,15 @@ class _Overloaded(Exception):
     """A model stayed unavailable through its retries; try the next one."""
 
 
+_TRANSIENT_NAMES = ("Timeout", "ConnectError", "NetworkError", "RemoteProtocolError", "ReadError", "WriteError")
+
+
+def _is_transient_network_error(exc: BaseException) -> bool:
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
+        return True
+    return any(name in type(exc).__name__ for name in _TRANSIENT_NAMES)
+
+
 class GeminiLLMProvider(LLMProvider):
     """Gemini with retries and model fallback.
 
@@ -87,7 +96,7 @@ class GeminiLLMProvider(LLMProvider):
 
     name = "gemini"
     RETRYABLE = {429, 500, 502, 503, 504}
-    ATTEMPTS_PER_MODEL = 3
+    ATTEMPTS_PER_MODEL = 2
 
     def __init__(
         self,
@@ -136,10 +145,14 @@ class GeminiLLMProvider(LLMProvider):
                 if code in (400, 401, 403):
                     raise LLMError(f"Gemini rejected the request ({code}): {exc.message}") from exc
                 raise LLMError(f"Gemini request failed ({code}).") from exc
-            except (TimeoutError, asyncio.TimeoutError) as exc:
-                if attempt == self.ATTEMPTS_PER_MODEL:
-                    raise _Overloaded(f"{model}: timed out") from exc
-                await asyncio.sleep(delay)
+            except Exception as exc:  # noqa: BLE001
+                # Network-level failures (read timeouts, dropped connections)
+                # come from the SDK's HTTP layer, not as APIError.
+                if not _is_transient_network_error(exc):
+                    raise
+                # A timeout means the model is saturated: waiting again rarely
+                # helps, so move straight to the next model.
+                raise _Overloaded(f"{model}: {type(exc).__name__}") from exc
         raise _Overloaded(model)
 
     async def _with_fallback(self, call: Callable[[str], Awaitable]):
@@ -193,9 +206,13 @@ class GeminiLLMProvider(LLMProvider):
         async def open_stream(m: str):
             # The SDK sends the request lazily, so read the first chunk here:
             # errors at the start of a stream then trigger retries/fallback.
-            stream = await self._client.aio.models.generate_content_stream(model=m, contents=prompt, config=config)
-            first = await anext(stream, None)
-            return stream, first
+            # A model that can't produce its first token quickly is saturated;
+            # waiting the full request timeout would stall the user.
+            async def start():
+                stream = await self._client.aio.models.generate_content_stream(model=m, contents=prompt, config=config)
+                return stream, await anext(stream, None)
+
+            return await asyncio.wait_for(start(), timeout=settings.llm_first_token_timeout_seconds)
 
         # Fallback applies to opening the stream; once tokens flow we stay on that model.
         model, (stream, first) = await self._with_fallback(open_stream)
@@ -216,6 +233,10 @@ class GeminiLLMProvider(LLMProvider):
                     yield StreamChunk(text=text)
         except errors.APIError as exc:
             raise LLMError(f"The answer stream was interrupted ({getattr(exc, 'code', '?')}).") from exc
+        except Exception as exc:  # noqa: BLE001
+            if _is_transient_network_error(exc):
+                raise LLMError("The answer stream was interrupted (network timeout). Try again.") from exc
+            raise
         yield StreamChunk(
             usage=LLMUsage(
                 model=model,
