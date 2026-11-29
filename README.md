@@ -43,3 +43,5 @@ cd frontend && npm install && npm run dev
 Open http://localhost:5180. API docs are at http://localhost:8010/docs. A fictional sample corpus to upload is in [`sample_data/`](sample_data/).
 
 Run the tests with `docker compose exec backend pytest`.
+
+To deploy on a server with HTTPS, see [DEPLOY.md](DEPLOY.md).

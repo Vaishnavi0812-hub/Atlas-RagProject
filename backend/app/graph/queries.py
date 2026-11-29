@@ -149,14 +149,14 @@ async def search_entities(ws: uuid.UUID, q: str, types: list[str] | None, limit:
 
 async def get_entity(ws: uuid.UUID, entity_id: uuid.UUID) -> dict[str, Any] | None:
     records = await _run(
-        f"""
-        MATCH (e:Entity {{id: $id, workspace_id: $ws}})
-        OPTIONAL MATCH (e)-[out]->(t:Entity {{workspace_id: $ws}}) WHERE type(out) <> 'POSSIBLE_DUPLICATE'
-        WITH e, collect(CASE WHEN out IS NULL THEN NULL ELSE {{r: out, other: t}} END) AS outgoing
-        OPTIONAL MATCH (s:Entity {{workspace_id: $ws}})-[inc]->(e) WHERE type(inc) <> 'POSSIBLE_DUPLICATE'
-        WITH e, outgoing, collect(CASE WHEN inc IS NULL THEN NULL ELSE {{r: inc, other: s}} END) AS incoming
-        OPTIONAL MATCH (e)-[d:POSSIBLE_DUPLICATE]-(dup:Entity {{workspace_id: $ws}})
-        RETURN e, outgoing, incoming, collect(CASE WHEN dup IS NULL THEN NULL ELSE {{other: dup, score: d.score}} END) AS dups
+        """
+        MATCH (e:Entity {id: $id, workspace_id: $ws})
+        OPTIONAL MATCH (e)-[out]->(t:Entity {workspace_id: $ws}) WHERE type(out) <> 'POSSIBLE_DUPLICATE'
+        WITH e, collect(CASE WHEN out IS NULL THEN NULL ELSE {r: out, other: t} END) AS outgoing
+        OPTIONAL MATCH (s:Entity {workspace_id: $ws})-[inc]->(e) WHERE type(inc) <> 'POSSIBLE_DUPLICATE'
+        WITH e, outgoing, collect(CASE WHEN inc IS NULL THEN NULL ELSE {r: inc, other: s} END) AS incoming
+        OPTIONAL MATCH (e)-[d:POSSIBLE_DUPLICATE]-(dup:Entity {workspace_id: $ws})
+        RETURN e, outgoing, incoming, collect(CASE WHEN dup IS NULL THEN NULL ELSE {other: dup, score: d.score} END) AS dups
         """,
         id=str(entity_id), ws=str(ws),
     )

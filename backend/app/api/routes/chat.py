@@ -81,7 +81,7 @@ async def _history(db: AsyncSession, conv_id: uuid.UUID, before=None) -> list[tu
     rows = (await db.scalars(query.order_by(Message.created_at.desc()).limit(settings.rag_history_turns * 2 + 2))).all()
     rows = list(reversed(rows))
     pairs = []
-    for user, assistant in zip(rows, rows[1:]):
+    for user, assistant in zip(rows, rows[1:], strict=False):
         if user.role == "user" and assistant.role == "assistant" and assistant.status == "complete":
             pairs.append((user.content, assistant.content))
     return pairs[-settings.rag_history_turns :]

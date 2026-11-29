@@ -30,7 +30,7 @@ def test_chunks_cover_whole_text_in_order():
     spans = split_text(text, chunk_size=400, chunk_overlap=80)
     assert spans[0][0] == 0
     assert spans[-1][1] == len(text)
-    for (s1, e1), (s2, e2) in zip(spans, spans[1:]):
+    for (s1, e1), (s2, e2) in zip(spans, spans[1:], strict=False):
         assert s2 > s1 and e2 > e1
         # No gaps between consecutive chunks (whitespace aside).
         assert text[e1:s2].strip() == "" or s2 <= e1
@@ -39,14 +39,14 @@ def test_chunks_cover_whole_text_in_order():
 def test_overlap_carries_context_between_chunks():
     text = _doc(12)
     spans = split_text(text, chunk_size=450, chunk_overlap=150)
-    overlaps = [max(0, e1 - s2) for (s1, e1), (s2, e2) in zip(spans, spans[1:])]
+    overlaps = [max(0, e1 - s2) for (s1, e1), (s2, e2) in zip(spans, spans[1:], strict=False)]
     assert any(o > 0 for o in overlaps)
     assert all(o <= 150 for o in overlaps)
 
 
 def test_zero_overlap_produces_disjoint_chunks():
     spans = split_text(_doc(10), chunk_size=400, chunk_overlap=0)
-    for (_, e1), (s2, _) in zip(spans, spans[1:]):
+    for (_, e1), (s2, _) in zip(spans, spans[1:], strict=False):
         assert s2 >= e1
 
 

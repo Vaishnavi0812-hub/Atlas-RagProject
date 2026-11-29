@@ -124,7 +124,7 @@ class HashEmbeddingProvider(EmbeddingProvider):
     def _embed(self, text: str) -> list[float]:
         vector = [0.0] * self.dimensions
         words = self._token.findall(text.lower())
-        features = words + [f"{a}_{b}" for a, b in zip(words, words[1:])]
+        features = words + [f"{a}_{b}" for a, b in zip(words, words[1:], strict=False)]
         for feature in features:
             digest = hashlib.blake2b(feature.encode(), digest_size=8).digest()
             index = int.from_bytes(digest[:4], "little") % self.dimensions

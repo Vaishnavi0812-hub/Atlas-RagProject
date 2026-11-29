@@ -1,0 +1,12 @@
+# Lint configuration. Run inside the backend container:
+#   pip install ruff && ruff check app tests
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "B", "UP", "I", "ASYNC"]
+ignore = [
+    "E501",   # long lines: prompts and SQL read better unwrapped
+    "B008",   # FastAPI's Depends()/Query() in argument defaults is idiomatic
+    "UP040",  # keep explicit TypeAlias style
+]

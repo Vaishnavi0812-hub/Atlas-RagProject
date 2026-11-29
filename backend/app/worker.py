@@ -8,9 +8,9 @@ from app.core.logging import configure_logging
 from app.db.neo4j import close_neo4j
 from app.db.qdrant import close_qdrant, ensure_collection
 from app.db.session import engine
+from app.evaluation.runner import run_evaluation as run_eval
 from app.ingestion.pipeline import process_document as run_pipeline
 from app.ingestion.pipeline import recover_interrupted_jobs
-from app.evaluation.runner import run_evaluation as run_eval
 from app.ingestion.queue import EVALUATION_FUNCTION, INGEST_FUNCTION, redis_settings
 
 configure_logging()

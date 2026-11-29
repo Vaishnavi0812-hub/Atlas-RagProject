@@ -85,7 +85,7 @@ async def test_comparison_lab_runs_all_modes_on_same_question(make_user, make_or
     assert events[0] == ("started", {"modes": ["standard", "graph", "hybrid"]})
     results = {d["mode"]: d for e, d in events if e == "result"}
     assert set(results) == {"standard", "graph", "hybrid"}
-    for mode, res in results.items():
+    for res in results.values():
         assert "error" not in res, res
         assert {"precision_at_k", "recall_at_k", "mrr", "faithfulness", "answer_relevance", "correctness"} <= set(res["scores"])
         assert res["metrics"]["latency_ms"] >= 0 and res["metrics"]["input_tokens"] > 0

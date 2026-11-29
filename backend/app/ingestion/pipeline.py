@@ -301,7 +301,7 @@ async def _run_stages(run: Run) -> None:
                         "content": row.content,
                     },
                 )
-                for row, vector in zip(rows, vectors)
+                for row, vector in zip(rows, vectors, strict=False)
             ]
         )
         # If the document was deleted while we were writing, clean up after ourselves.

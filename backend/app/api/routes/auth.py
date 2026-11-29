@@ -100,9 +100,9 @@ async def register(
     db.add(user)
     try:
         await db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         await db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.") from exc
     await db.refresh(user)
     return await _issue_session(db, user, response)
 

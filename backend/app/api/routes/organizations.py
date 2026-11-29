@@ -28,7 +28,6 @@ from app.schemas.organization import (
     MemberRoleUpdate,
     OrganizationCreate,
     OrganizationDetail,
-    OrganizationOut,
     OrganizationUpdate,
 )
 from app.services.activity import record_activity

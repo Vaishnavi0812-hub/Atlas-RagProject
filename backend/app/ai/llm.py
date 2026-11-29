@@ -81,7 +81,8 @@ _TRANSIENT_NAMES = ("Timeout", "ConnectError", "NetworkError", "RemoteProtocolEr
 
 
 def _is_transient_network_error(exc: BaseException) -> bool:
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
+    # asyncio.TimeoutError is TimeoutError since Python 3.11.
+    if isinstance(exc, TimeoutError | ConnectionError):
         return True
     return any(name in type(exc).__name__ for name in _TRANSIENT_NAMES)
 

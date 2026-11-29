@@ -248,12 +248,12 @@ async def compliance(db: AsyncSession, ws: uuid.UUID) -> list[dict[str, Any]]:
     mention = await entity_evidence(db, ws, {r["rule"]["id"] for r in rows})
     out = []
     for r in rows:
-        links = [l for l in r["links"] if l]
+        links = [link for link in r["links"] if link]
         out.append({
             **{k: r["rule"].get(k) for k in ("id", "name", "type", "description")},
-            "governs": [l for l in links if l["relation"] == "GOVERNED_BY"],
-            "responsible": [l for l in links if l["relation"] == "RESPONSIBLE_FOR" or l["type"] == "Department"],
-            "related": [l for l in links if l["relation"] not in ("GOVERNED_BY", "RESPONSIBLE_FOR") and l["type"] != "Department"],
+            "governs": [link for link in links if link["relation"] == "GOVERNED_BY"],
+            "responsible": [link for link in links if link["relation"] == "RESPONSIBLE_FOR" or link["type"] == "Department"],
+            "related": [link for link in links if link["relation"] not in ("GOVERNED_BY", "RESPONSIBLE_FOR") and link["type"] != "Department"],
             "documents": [{"id": d, "filename": filenames.get(uuid.UUID(d))} for d in (r["rule"].get("document_ids") or []) if uuid.UUID(d) in filenames],
             "evidence": mention.get(r["rule"]["id"]),
         })
