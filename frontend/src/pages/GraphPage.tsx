@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -105,6 +105,18 @@ export function GraphPage() {
     },
     [expand],
   );
+
+  // Deep link from search and elsewhere: /graph?entity=<id> opens that entity.
+  const [params, setParams] = useSearchParams();
+  const linkedEntity = params.get("entity");
+  useEffect(() => {
+    if (!linkedEntity || !overview.data || !canvas.current) return;
+    void selectEntity({ id: linkedEntity } as EntityRef);
+    setParams((p) => {
+      p.delete("entity");
+      return p;
+    }, { replace: true });
+  }, [linkedEntity, overview.data, selectEntity, setParams]);
 
   const onSelectNode = useCallback((id: string | null) => {
     setSelectedEdge(null);

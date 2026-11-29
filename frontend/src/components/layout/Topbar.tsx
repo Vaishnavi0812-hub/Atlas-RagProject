@@ -1,13 +1,19 @@
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { Menu, Search } from "lucide-react";
 import { useHealth } from "@/hooks/useHealth";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { TenantSwitcher } from "./TenantSwitcher";
 import { UserMenu } from "./UserMenu";
+import { CommandPalette, useCommandPaletteShortcut } from "./CommandPalette";
 
 export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const health = useHealth();
   const status = health.isLoading ? "loading" : health.data?.status === "ok" ? "ok" : "error";
+  const [searchOpen, setSearchOpen] = useState(false);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+  useCommandPaletteShortcut(openSearch);
 
   return (
     <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b hairline bg-sand-100/85 px-4 backdrop-blur-md md:px-8">
@@ -22,11 +28,24 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
       <TenantSwitcher />
 
       <div className="ml-auto flex items-center gap-1.5">
-        <div className="hidden h-9 w-60 items-center gap-2 rounded-lg bg-white/70 px-3 text-sm text-graphite-400 shadow-inset xl:flex">
+        <button
+          type="button"
+          onClick={openSearch}
+          aria-label="Search entities, documents and pages"
+          className="hidden h-9 w-60 items-center gap-2 rounded-lg bg-white/70 px-3 text-left text-sm text-graphite-400 shadow-inset transition-colors hover:bg-white hover:text-graphite-600 xl:flex"
+        >
           <Search className="h-4 w-4 shrink-0" />
           <span className="truncate">Search entities, documents…</span>
           <kbd className="ml-auto rounded border border-graphite-900/10 px-1.5 font-mono text-[0.65rem]">/</kbd>
-        </div>
+        </button>
+        <button
+          type="button"
+          onClick={openSearch}
+          aria-label="Search"
+          className="rounded-lg p-2 text-graphite-600 transition-colors hover:bg-graphite-900/5 xl:hidden"
+        >
+          <Search className="h-4 w-4" />
+        </button>
         <Link
           to="/system"
           title={status === "ok" ? "All systems operational" : "Some services are degraded"}
@@ -39,6 +58,7 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
         </Link>
         <UserMenu />
       </div>
+      <CommandPalette open={searchOpen} onClose={closeSearch} />
     </header>
   );
 }
