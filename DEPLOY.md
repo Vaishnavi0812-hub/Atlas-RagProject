@@ -21,7 +21,7 @@ curl -fsSL https://get.docker.com | sh
 git clone https://github.com/Vaishnavi0812-hub/Atlas-RagProject.git atlas
 cd atlas
 
-# 3. Configure: replace every CHANGE_ME (generate secrets with: openssl rand -base64 48)
+# 3. Configure: replace every CHANGE_ME (generate secrets with: openssl rand -hex 32)
 cp .env.production.example .env
 nano .env
 
